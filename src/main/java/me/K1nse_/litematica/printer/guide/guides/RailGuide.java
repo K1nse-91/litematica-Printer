@@ -6,26 +6,44 @@ import me.K1nse_.litematica.printer.guide.Guide;
 import me.K1nse_.litematica.printer.guide.Result;
 import me.K1nse_.litematica.printer.printer.SchematicBlockContext;
 import me.K1nse_.litematica.printer.printer.action.Action;
+import me.K1nse_.litematica.printer.printer.action.ClickAction;
+import me.K1nse_.litematica.printer.utils.ConfigUtils;
 import me.K1nse_.litematica.printer.utils.InteractionUtils;
+import me.K1nse_.litematica.printer.utils.InventoryUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.vehicle.minecart.Minecart;
+import net.minecraft.world.entity.vehicle.minecart.MinecartChest;
+import net.minecraft.world.entity.vehicle.minecart.MinecartCommandBlock;
+import net.minecraft.world.entity.vehicle.minecart.MinecartFurnace;
+import net.minecraft.world.entity.vehicle.minecart.MinecartHopper;
+import net.minecraft.world.entity.vehicle.minecart.MinecartTNT;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.RailShape;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 /**
- * 铁轨。
+ * 铁轨与轨道矿车。
  */
 public class RailGuide extends Guide {
     private static final int MAX_REPAIR_ATTEMPTS = 3;
     private static final int PENDING_REPAIR_TICKS = 40;
+    private static final int MINECART_SPAWN_COOLDOWN_TICKS = 14;
     private static final Map<RailRepairKey, Integer> repairAttempts = new HashMap<>();
     private static final Map<RailRepairKey, Long> pendingRepairs = new HashMap<>();
 
@@ -61,13 +79,13 @@ public class RailGuide extends Guide {
     @Override
     protected Result onBuildActionWrongState(BlockMatchResult state) {
         if (!Configs.Print.REPAIR_RAIL_SHAPE.getBooleanValue()) {
-            return Result.SKIP;
+            return tryPlaceMinecartOnRail();
         }
 
         Optional<RailShape> requiredShape = getRailShape(requiredState);
         Optional<RailShape> currentShape = getRailShape(currentState);
         if (requiredShape.isEmpty() || currentShape.isEmpty() || requiredShape.equals(currentShape)) {
-            return Result.SKIP;
+            return tryPlaceMinecartOnRail();
         }
 
         RailRepairKey key = repairKey(requiredShape.get());
@@ -76,7 +94,7 @@ public class RailGuide extends Guide {
                 || repairAttempts.getOrDefault(key, 0) >= MAX_REPAIR_ATTEMPTS
                 || !InteractionUtils.canBreakBlock(blockPos)
                 || !InteractionUtils.breakRestriction(currentState)) {
-            return Result.SKIP;
+            return tryPlaceMinecartOnRail();
         }
 
         repairAttempts.put(key, repairAttempts.getOrDefault(key, 0) + 1);
@@ -88,7 +106,115 @@ public class RailGuide extends Guide {
     @Override
     protected Result onBuildActionCorrect(BlockMatchResult state) {
         clearPendingRepairState(blockPos);
-        return Result.PASS;
+        return tryPlaceMinecartOnRail();
+    }
+
+    private Result tryPlaceMinecartOnRail() {
+        if (!Configs.Print.PRINT_MINECART.getBooleanValue()
+                || client.player == null
+                || !currentState.is(BlockTags.RAILS)) {
+            return Result.SKIP;
+        }
+        boolean allowCreative = client.player.getAbilities().instabuild;
+        AABB railBox = new AABB(
+                blockPos.getX(), blockPos.getY(), blockPos.getZ(),
+                blockPos.getX() + 1.0D, blockPos.getY() + 1.2D, blockPos.getZ() + 1.0D
+        );
+        List<Entity> schematicEntities = schematic.getEntities(
+                (Entity) null,
+                railBox,
+                entity -> isMinecartOnRail(entity, blockPos, allowCreative)
+        );
+        if (schematicEntities.isEmpty()) {
+            return Result.SKIP;
+        }
+
+        Map<Item, Integer> requiredCounts = new LinkedHashMap<>();
+        for (Entity entity : schematicEntities) {
+            Item item = minecartItemFor(entity, allowCreative);
+            if (item != null) {
+                requiredCounts.merge(item, 1, Integer::sum);
+            }
+        }
+        if (requiredCounts.isEmpty()) {
+            return Result.SKIP;
+        }
+
+        List<Entity> worldEntities = level.getEntities(
+                (Entity) null,
+                railBox,
+                entity -> isMinecartOnRail(entity, blockPos, true)
+        );
+        Map<Item, Integer> existingCounts = new HashMap<>();
+        for (Entity entity : worldEntities) {
+            Item item = minecartItemFor(entity, true);
+            if (item != null) {
+                existingCounts.merge(item, 1, Integer::sum);
+            }
+        }
+
+        for (Map.Entry<Item, Integer> entry : requiredCounts.entrySet()) {
+            Item item = entry.getKey();
+            if (existingCounts.getOrDefault(item, 0) >= entry.getValue()) {
+                continue;
+            }
+            if (!InventoryUtils.playerHasAccessToItem(client.player, item)) {
+                continue;
+            }
+            Action action = new ClickAction()
+                    .setItem(item)
+                    .setSides(buildRailClickSides())
+                    .setShift(false)
+                    .setCooldownTicksOverride(Math.max(MINECART_SPAWN_COOLDOWN_TICKS, ConfigUtils.getPlaceCooldown()));
+            return Result.success(action);
+        }
+        return Result.SKIP;
+    }
+
+    private Map<Direction, Vec3> buildRailClickSides() {
+        Map<Direction, Vec3> sides = new LinkedHashMap<>();
+        if (level.getBlockState(blockPos.above()).getCollisionShape(level, blockPos.above()).isEmpty()) {
+            sides.put(Direction.UP, new Vec3(0.0D, -0.875D, 0.0D));
+        }
+        for (Direction horizontal : Direction.Plane.HORIZONTAL) {
+            sides.put(horizontal, new Vec3(0.0D, -0.4375D, 0.0D));
+        }
+        if (!sides.containsKey(Direction.UP)) {
+            sides.put(Direction.UP, new Vec3(0.0D, -0.875D, 0.0D));
+        }
+        return sides;
+    }
+
+    private static boolean isMinecartOnRail(Entity entity, BlockPos railPos, boolean allowCreative) {
+        if (minecartItemFor(entity, allowCreative) == null) {
+            return false;
+        }
+        return entity.getBlockX() == railPos.getX()
+                && entity.getBlockZ() == railPos.getZ()
+                && entity.getY() >= railPos.getY() - 0.15D
+                && entity.getY() <= railPos.getY() + 1.1D;
+    }
+
+    private static Item minecartItemFor(Entity entity, boolean allowCreative) {
+        if (entity instanceof Minecart) {
+            return Items.MINECART;
+        }
+        if (entity instanceof MinecartHopper) {
+            return Items.HOPPER_MINECART;
+        }
+        if (entity instanceof MinecartChest) {
+            return Items.CHEST_MINECART;
+        }
+        if (entity instanceof MinecartFurnace) {
+            return Items.FURNACE_MINECART;
+        }
+        if (entity instanceof MinecartTNT) {
+            return Items.TNT_MINECART;
+        }
+        if (allowCreative && entity instanceof MinecartCommandBlock) {
+            return Items.COMMAND_BLOCK_MINECART;
+        }
+        return null;
     }
 
     private Optional<RailShape> getRailShape(BlockState state) {

@@ -211,6 +211,8 @@
   "litematica-printer.config.printLava.desc": "自动使用岩浆桶放置原理图中的岩浆源方块（仅在可安全命中实心支撑面时倒出）。",
   "litematica-printer.config.printFluidSafeEnclosure": "流体安全封口检查",
   "litematica-printer.config.printFluidSafeEnclosure.desc": "倒水或倒岩浆前，先确认目标下方与四周按原理图应为实体围挡的位置已放置完成，防止漫流破坏结构。",
+  "litematica-printer.config.printMinecart": "自动放置矿车",
+  "litematica-printer.config.printMinecart.desc": "当铁轨已就位且原理图中同一位置存在矿车实体时，自动在铁轨上放置对应矿车（支持普通、漏斗、箱子、动力、TNT矿车；创造模式额外支持命令方块矿车）。",
   "litematica-printer.config.printMode.bedrock": "破基岩",
   "litematica-printer.config.printMode.fill": "填充",
   "litematica-printer.config.printMode.fluid": "排流体",

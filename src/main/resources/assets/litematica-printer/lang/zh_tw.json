@@ -205,6 +205,8 @@
   "litematica-printer.config.printLava.desc": "自動使用岩漿桶放置原理圖中的岩漿源方塊（僅在可安全命中實心支撐面時倒出）。",
   "litematica-printer.config.printFluidSafeEnclosure": "流體安全封口檢查",
   "litematica-printer.config.printFluidSafeEnclosure.desc": "倒水或倒岩漿前，先確認目標下方與四周按原理圖應為實體圍擋的位置已放置完成，防止漫流破壞結構。",
+  "litematica-printer.config.printMinecart": "自動放置礦車",
+  "litematica-printer.config.printMinecart.desc": "當鐵軌已就位且原理圖中同一位置存在礦車實體時，自動在鐵軌上放置對應礦車（支援普通、漏斗、箱子、動力、TNT礦車；創造模式額外支援命令方塊礦車）。",
   "litematica-printer.config.printMode.bedrock": "破基岩",
   "litematica-printer.config.printMode.fill": "填充",
   "litematica-printer.config.printMode.fluid": "排流體",

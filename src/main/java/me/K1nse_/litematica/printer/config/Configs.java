@@ -804,6 +804,11 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .setVisible(() -> PRINT_WATER.getBooleanValue() || PRINT_LAVA.getBooleanValue())
                 .build();
 
+        // 自动放置矿车：按原理图实体在已铺好的铁轨上放对应矿车
+        public static final ConfigBoolean PRINT_MINECART = bool("printMinecart")
+                .defaultValue(false)
+                .build();
+
         // 自动去皮
         public static final ConfigBoolean STRIP_LOGS = bool("printAutoStripLogs")
                 .defaultValue(false)
@@ -892,6 +897,7 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 PRINT_WATER,
                 PRINT_LAVA,
                 PRINT_FLUID_SAFE_ENCLOSURE,
+                PRINT_MINECART,
                 SAFELY_OBSERVER,
                 STRIP_LOGS,
                 NOTE_BLOCK_TUNING,

@@ -211,6 +211,8 @@
   "litematica-printer.config.printLava.desc": "Automatically use lava buckets to place lava source blocks when a valid solid support face is reachable.",
   "litematica-printer.config.printFluidSafeEnclosure": "Fluid Safe Enclosure Check",
   "litematica-printer.config.printFluidSafeEnclosure.desc": "Before pouring water or lava, ensure supporting and surrounding solid wall blocks defined by the schematic are placed first to prevent spills.",
+  "litematica-printer.config.printMinecart": "Auto Place Minecart",
+  "litematica-printer.config.printMinecart.desc": "When the rail is already placed and the schematic has a minecart entity at that rail, automatically place the matching minecart (standard, hopper, chest, furnace, TNT; command block minecart in Creative).",
   "litematica-printer.config.printMode.bedrock": "Bedrock Breaking",
   "litematica-printer.config.printMode.fill": "Filling",
   "litematica-printer.config.printMode.fluid": "Fluid Removal",

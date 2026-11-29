@@ -205,6 +205,8 @@
   "litematica-printer.config.printLava.desc": "持熔漿桶自置熔漿之源，必視線可及實石支撐而後傾之。",
   "litematica-printer.config.printFluidSafeEnclosure": "流體合圍之察",
   "litematica-printer.config.printFluidSafeEnclosure.desc": "傾水漿之前，必先察其下及四圍應為實石者既立，以防漫溢。",
+  "litematica-printer.config.printMinecart": "自置礦輿",
+  "litematica-printer.config.printMinecart.desc": "鐵軌既立，若圖中同位有礦輿之象，則自置相應礦輿於其上。",
   "litematica-printer.config.printMode.bedrock": "破基巖",
   "litematica-printer.config.printMode.fill": "填方",
   "litematica-printer.config.printMode.fluid": "治水",
