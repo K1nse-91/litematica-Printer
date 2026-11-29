@@ -15,6 +15,7 @@ import me.K1nse_.litematica.printer.utils.mods.LitematicaUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -41,6 +42,10 @@ public final class PrintProgressTracker {
 
     private static final long SNAPSHOT_BUDGET_NS = 2_000_000L;
     private static final int RESCAN_INTERVAL_TICKS = 20;
+    private static final int IDLE_RESCAN_INTERVAL_TICKS = 60;
+    private static final int JOIN_SETTLE_TICKS = 40;
+    private static final int MAX_PLANNED_CHUNKS = 16384;
+    private static final long LARGE_BOX_CHUNK_THRESHOLD = 4096L;
     private static final int WORKER_THREADS = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2));
     private static final int MAX_INFLIGHT = Math.max(24, WORKER_THREADS * 8);
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
@@ -61,6 +66,7 @@ public final class PrintProgressTracker {
     private int planIndex;
     private volatile boolean scanning;
     private long nextScanTick = Long.MIN_VALUE;
+    private int joinSettleTicksRemaining;
 
     private volatile boolean trackPrint;
     private volatile boolean trackMine;
@@ -114,6 +120,12 @@ public final class PrintProgressTracker {
             }
             return;
         }
+        // 刚进服/切换世界先让出 2 秒窗口，避免与区块/着色器初始化争抢主线程和 GC
+        if (this.joinSettleTicksRemaining > 0 && !Configs.Core.WORK_SWITCH.getBooleanValue()) {
+            this.joinSettleTicksRemaining--;
+            return;
+        }
+        this.joinSettleTicksRemaining = 0;
         WorldSchematic schematic = SchematicWorldHandler.getSchematicWorld();
         if (!this.scanning) {
             if (level.getGameTime() < this.nextScanTick) {
@@ -188,6 +200,7 @@ public final class PrintProgressTracker {
         this.chunkPlans = List.of();
         this.planIndex = 0;
         this.nextScanTick = Long.MIN_VALUE;
+        this.joinSettleTicksRemaining = JOIN_SETTLE_TICKS;
         synchronized (this.counterLock) {
             for (Progress progress : this.progressMap.values()) {
                 progress.resetAll();
@@ -215,18 +228,25 @@ public final class PrintProgressTracker {
                     progress.snapshot();
                 }
             }
-            this.nextScanTick = level.getGameTime() + RESCAN_INTERVAL_TICKS;
+            this.nextScanTick = level.getGameTime() + getRescanIntervalTicks();
             return;
         }
 
         int worldMinY = level.getMinY();
         int worldMaxY = level.getMaxY() - 1;
         Long2ObjectOpenHashMap<ChunkPlanBuilder> byChunk = new Long2ObjectOpenHashMap<>();
-        addBoxesToChunkMap(byChunk, printBoxes, true, Integer.MIN_VALUE, Integer.MAX_VALUE);
-        addBoxesToChunkMap(byChunk, selBoxes, false, worldMinY, worldMaxY);
+        this.addBoxesToChunkMap(byChunk, printBoxes, true, Integer.MIN_VALUE, Integer.MAX_VALUE, level, schematic);
+        this.addBoxesToChunkMap(byChunk, selBoxes, false, worldMinY, worldMaxY, level, schematic);
 
         if (byChunk.isEmpty()) {
             this.scanning = false;
+            synchronized (this.counterLock) {
+                for (Progress progress : this.progressMap.values()) {
+                    progress.reset();
+                    progress.snapshot();
+                }
+            }
+            this.nextScanTick = level.getGameTime() + getRescanIntervalTicks();
             return;
         }
 
@@ -264,13 +284,26 @@ public final class PrintProgressTracker {
         this.scanning = true;
     }
 
-    private static void addBoxesToChunkMap(
+    private static int getRescanIntervalTicks() {
+        return Configs.Core.WORK_SWITCH.getBooleanValue() ? RESCAN_INTERVAL_TICKS : IDLE_RESCAN_INTERVAL_TICKS;
+    }
+
+    private void addBoxesToChunkMap(
             Long2ObjectOpenHashMap<ChunkPlanBuilder> byChunk,
             List<PrinterBox> boxes,
             boolean isPrint,
             int clampMinY,
-            int clampMaxY
+            int clampMaxY,
+            ClientLevel level,
+            @Nullable WorldSchematic schematic
     ) {
+        if (boxes.isEmpty() || (isPrint && schematic == null)) {
+            return;
+        }
+        int playerCx = this.client.player != null ? this.client.player.getBlockX() >> 4 : 0;
+        int playerCz = this.client.player != null ? this.client.player.getBlockZ() >> 4 : 0;
+        int viewRadius = Math.max(8, this.client.options.getEffectiveRenderDistance() + 2);
+
         for (int i = 0; i < boxes.size(); i++) {
             PrinterBox box = boxes.get(i);
             if (box == null) {
@@ -285,27 +318,90 @@ public final class PrintProgressTracker {
             int maxCx = box.maxX >> 4;
             int minCz = box.minZ >> 4;
             int maxCz = box.maxZ >> 4;
-            for (int cx = minCx; cx <= maxCx; cx++) {
-                int chunkMinX = Math.max(box.minX, cx << 4);
-                int chunkMaxX = Math.min(box.maxX, (cx << 4) + 15);
-                for (int cz = minCz; cz <= maxCz; cz++) {
-                    int chunkMinZ = Math.max(box.minZ, cz << 4);
-                    int chunkMaxZ = Math.min(box.maxZ, (cz << 4) + 15);
-                    long key = chunkKey(cx, cz);
-                    ChunkPlanBuilder builder = byChunk.get(key);
-                    if (builder == null) {
-                        builder = new ChunkPlanBuilder(cx, cz);
-                        byChunk.put(key, builder);
+            if (!isPrint) {
+                // 仅遍历玩家当前视距内且实际已加载的客户端区块，避免跨大选区时分配海量未加载 ChunkPlan 导致卡顿或 OOM
+                minCx = Math.max(minCx, playerCx - viewRadius);
+                maxCx = Math.min(maxCx, playerCx + viewRadius);
+                minCz = Math.max(minCz, playerCz - viewRadius);
+                maxCz = Math.min(maxCz, playerCz + viewRadius);
+                if (minCx > maxCx || minCz > maxCz) {
+                    continue;
+                }
+                for (int cx = minCx; cx <= maxCx; cx++) {
+                    for (int cz = minCz; cz <= maxCz; cz++) {
+                        if (!level.hasChunk(cx, cz)) {
+                            continue;
+                        }
+                        if (!appendChunkSlice(byChunk, box, minY, maxY, cx, cz, false)) {
+                            return;
+                        }
                     }
-                    int[] slice = new int[]{chunkMinX, minY, chunkMinZ, chunkMaxX, maxY, chunkMaxZ};
-                    if (isPrint) {
-                        builder.addPrint(slice);
-                    } else {
-                        builder.addSelection(slice);
+                }
+            } else {
+                long spanChunks = (long) (maxCx - minCx + 1) * (long) (maxCz - minCz + 1);
+                if (spanChunks > LARGE_BOX_CHUNK_THRESHOLD) {
+                    var loaded = schematic.getChunkSource().getLoadedNonEmptyChunkPosSet();
+                    for (int j = 0; j < loaded.size(); j++) {
+                        ChunkPos cp = loaded.get(j);
+                        //#if MC >= 260100
+                        int cx = cp.x();
+                        int cz = cp.z();
+                        //#else
+                        //$$ int cx = cp.x;
+                        //$$ int cz = cp.z;
+                        //#endif
+                        if (cx < minCx || cx > maxCx || cz < minCz || cz > maxCz) {
+                            continue;
+                        }
+                        if (!appendChunkSlice(byChunk, box, minY, maxY, cx, cz, true)) {
+                            return;
+                        }
+                    }
+                } else {
+                    for (int cx = minCx; cx <= maxCx; cx++) {
+                        for (int cz = minCz; cz <= maxCz; cz++) {
+                            if (!schematic.getChunkSource().hasChunk(cx, cz)) {
+                                continue;
+                            }
+                            if (!appendChunkSlice(byChunk, box, minY, maxY, cx, cz, true)) {
+                                return;
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    private static boolean appendChunkSlice(
+            Long2ObjectOpenHashMap<ChunkPlanBuilder> byChunk,
+            PrinterBox box,
+            int minY,
+            int maxY,
+            int cx,
+            int cz,
+            boolean isPrint
+    ) {
+        long key = chunkKey(cx, cz);
+        ChunkPlanBuilder builder = byChunk.get(key);
+        if (builder == null) {
+            if (byChunk.size() >= MAX_PLANNED_CHUNKS) {
+                return false;
+            }
+            builder = new ChunkPlanBuilder(cx, cz);
+            byChunk.put(key, builder);
+        }
+        int chunkMinX = Math.max(box.minX, cx << 4);
+        int chunkMaxX = Math.min(box.maxX, (cx << 4) + 15);
+        int chunkMinZ = Math.max(box.minZ, cz << 4);
+        int chunkMaxZ = Math.min(box.maxZ, (cz << 4) + 15);
+        int[] slice = new int[]{chunkMinX, minY, chunkMinZ, chunkMaxX, maxY, chunkMaxZ};
+        if (isPrint) {
+            builder.addPrint(slice);
+        } else {
+            builder.addSelection(slice);
+        }
+        return true;
     }
 
     private void processChunkPlan(
@@ -472,7 +568,7 @@ public final class PrintProgressTracker {
                 progress.snapshot();
             }
         }
-        this.nextScanTick = level.getGameTime() + RESCAN_INTERVAL_TICKS;
+        this.nextScanTick = level.getGameTime() + getRescanIntervalTicks();
     }
 
     private static SectionSnapshot copySections(ChunkAccess chunk, int minBoxY, int maxBoxY) {

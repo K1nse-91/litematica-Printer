@@ -274,6 +274,7 @@ public final class SchematicStateCache {
    public void collectIntersectingSections(Consumer<BlockPos> out) {
       this.ensureRegionIndex();
       LongOpenHashSet seen = new LongOpenHashSet();
+      fi.dy.masa.litematica.world.WorldSchematic schematic = fi.dy.masa.litematica.world.SchematicWorldHandler.getSchematicWorld();
 
       for (int i = 0; i < this.regionIndex.size(); i++) {
          PrinterBox box = this.regionIndex.get(i).box;
@@ -283,10 +284,31 @@ public final class SchematicStateCache {
          int sy1 = box.maxY >> 4;
          int sz0 = box.minZ >> 4;
          int sz1 = box.maxZ >> 4;
+         long spanXZ = (long) (sx1 - sx0 + 1) * (long) (sz1 - sz0 + 1);
+         if (schematic != null && spanXZ > 4096L) {
+            var loaded = schematic.getChunkSource().getLoadedNonEmptyChunkPosSet();
+            for (int j = 0; j < loaded.size(); j++) {
+               var cp = loaded.get(j);
+               int sx = cp.x();
+               int sz = cp.z();
+               if (sx < sx0 || sx > sx1 || sz < sz0 || sz > sz1) {
+                  continue;
+               }
+               for (int sy = sy0; sy <= sy1; sy++) {
+                  if (seen.add(BlockPos.asLong(sx, sy, sz))) {
+                     out.accept(new BlockPos(sx << 4, sy << 4, sz << 4));
+                  }
+               }
+            }
+            continue;
+         }
 
          for (int sx = sx0; sx <= sx1; sx++) {
-            for (int sy = sy0; sy <= sy1; sy++) {
-               for (int sz = sz0; sz <= sz1; sz++) {
+            for (int sz = sz0; sz <= sz1; sz++) {
+               if (schematic != null && !schematic.getChunkSource().hasChunk(sx, sz)) {
+                  continue;
+               }
+               for (int sy = sy0; sy <= sy1; sy++) {
                   if (seen.add(BlockPos.asLong(sx, sy, sz))) {
                      out.accept(new BlockPos(sx << 4, sy << 4, sz << 4));
                   }

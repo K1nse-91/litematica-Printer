@@ -509,14 +509,23 @@ public class ZxyUtils {
         }
         int renderDistance = Configs.Special.SYNC_HIGHLIGHT_RENDER_DISTANCE.getIntegerValue();
         double renderDistanceSq = (double) renderDistance * renderDistance;
+        int playerCx = client.player.getBlockX() >> 4;
+        int playerCz = client.player.getBlockZ() >> 4;
+        int chunkRadius = renderDistance > 0
+                ? (renderDistance >> 4) + 2
+                : Math.max(8, client.options.getEffectiveRenderDistance() + 2);
 
         for (Box box : selection.getAllSubRegionBoxes()) {
             if (box.getPos1() == null || box.getPos2() == null) {
                 continue;
             }
             PrinterBox printerBox = new PrinterBox(box.getPos1(), box.getPos2());
-            for (int cx = printerBox.minX >> 4; cx <= printerBox.maxX >> 4; cx++) {
-                for (int cz = printerBox.minZ >> 4; cz <= printerBox.maxZ >> 4; cz++) {
+            int minCx = Math.max(printerBox.minX >> 4, playerCx - chunkRadius);
+            int maxCx = Math.min(printerBox.maxX >> 4, playerCx + chunkRadius);
+            int minCz = Math.max(printerBox.minZ >> 4, playerCz - chunkRadius);
+            int maxCz = Math.min(printerBox.maxZ >> 4, playerCz + chunkRadius);
+            for (int cx = minCx; cx <= maxCx; cx++) {
+                for (int cz = minCz; cz <= maxCz; cz++) {
                     LevelChunk chunk = (LevelChunk) client.level.getChunk(cx, cz, ChunkStatus.FULL, false);
                     if (chunk == null) {
                         continue;
