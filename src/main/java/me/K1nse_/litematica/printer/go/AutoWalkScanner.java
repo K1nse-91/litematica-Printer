@@ -32,6 +32,7 @@ import me.K1nse_.litematica.printer.handler.ClientPlayerTickManager;
 import me.K1nse_.litematica.printer.mixin.printer.litematica.SchematicVerifierAccessor;
 import me.K1nse_.litematica.printer.printer.ScanWhitelistCache;
 import me.K1nse_.litematica.printer.printer.SchematicStateCache;
+import me.K1nse_.litematica.printer.printer.verifier.VerifierCompat;
 import me.K1nse_.litematica.printer.printer.verifier.VerifierDataView;
 import me.K1nse_.litematica.printer.utils.minecraft.BlockStateUtils;
 import me.K1nse_.litematica.printer.utils.ConfigUtils;
@@ -940,8 +941,11 @@ public final class AutoWalkScanner {
    private long selectionSig() {
       long type = Configs.Print.PRINT_SELECTION_TYPE.getOptionListValue() instanceof SelectionType st ? st.ordinal() : -1L;
       LayerRange range = DataManager.getRenderLayerRange();
+      if (range == null) {
+         return (type & 15L) << 56;
+      }
       return (type & 15L) << 56
-         | (long)(range.getAxis().ordinal() & 15) << 52
+         | (long)(VerifierCompat.layerAxisOrdinal(range) & 15) << 52
          | (range.getLayerRangeMin() & 1048575L) << 20
          | range.getLayerRangeMax() & 1048575L;
    }

@@ -5,6 +5,7 @@
 ### 近期更新日志（26.1 - 26.3 分支）
 
 #### 2026-11-29
+- **修复自动寻路 / 验证器在 MaLiLib 0.29.6+ 下的 `NoSuchMethodError` 崩溃**：`AutoWalkScanner` 与 `OptimizedSchematicVerifier` 改用兼容反射调用 `LayerRange.getAxis()`，彻底解决 MaLiLib 不同小版本间返回值类型从 `malilib.util.position.Direction$Axis` 变为原版 `Direction$Axis` 导致的崩溃。
 - **新增「特殊打印」分类页**：将流体、实体打印与特殊交互类开关从「打印」页拆分归类（配置键值完全向下兼容）。
 - **新增无轨矿车垫轨放置（`printRaillessMinecart`）**：当原理图中有矿车但无铁轨时，自动在支撑方块就位后铺设临时普通铁轨 -> 放齐矿车 -> 自动挖除并回收铁轨。
 - **新增轨道自动放置矿车（`printMinecart`）**：支持普通、漏斗、箱子、动力、TNT 矿车（创造模式额外支持命令方块矿车）。

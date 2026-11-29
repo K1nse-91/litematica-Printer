@@ -1,5 +1,6 @@
 package me.K1nse_.litematica.printer.printer.verifier;
 
+import java.lang.reflect.Method;
 import fi.dy.masa.litematica.schematic.verifier.SchematicVerifier.BlockMismatch;
 import fi.dy.masa.litematica.schematic.verifier.SchematicVerifier.MismatchRenderPos;
 import fi.dy.masa.litematica.schematic.verifier.SchematicVerifier.MismatchType;
@@ -102,5 +103,36 @@ public final class VerifierCompat {
         //#else
         return pos.pos;
         //#endif
+    }
+
+    private static volatile Method layerRangeGetAxisMethod;
+    private static volatile boolean layerRangeGetAxisChecked;
+
+    /**
+     * 兼容各版本 MaLiLib 的 LayerRange.getAxis() 返回类型差异：
+     * 0.28/0.29.0 返回 malilib.util.position.Direction$Axis，而 0.28.12/0.29.6/0.30+ 返回 MC 原版 Direction$Axis，
+     * 直接编译期调用会把返回类型写死进字节码描述符，运行时遇到其他小版本就会触发 NoSuchMethodError。
+     */
+    public static int layerAxisOrdinal(Object layerRange) {
+        if (layerRange == null) {
+            return 1;
+        }
+        try {
+            Method method = layerRangeGetAxisMethod;
+            if (!layerRangeGetAxisChecked) {
+                method = layerRange.getClass().getMethod("getAxis");
+                method.setAccessible(true);
+                layerRangeGetAxisMethod = method;
+                layerRangeGetAxisChecked = true;
+            }
+            if (method != null) {
+                Object axis = method.invoke(layerRange);
+                if (axis instanceof Enum<?> enumValue) {
+                    return enumValue.ordinal();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return 1;
     }
 }

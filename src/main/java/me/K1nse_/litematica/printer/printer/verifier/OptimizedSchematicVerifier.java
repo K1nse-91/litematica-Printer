@@ -738,8 +738,7 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
       }
 
       LayerRange range = DataManager.getRenderLayerRange();
-      // malilib 0.28 起 getAxis() 返回 malilib 自己的 Direction.Axis，按序数比较以兼容各版本
-      int axis = range.getAxis().ordinal();
+      int axis = VerifierCompat.layerAxisOrdinal(range);
       int minX = axis == 0 ? Math.max(VerifierCompat.minX(box), range.getLayerRangeMin()) : VerifierCompat.minX(box);
       int minY = axis == 1 ? Math.max(VerifierCompat.minY(box), range.getLayerRangeMin()) : VerifierCompat.minY(box);
       int minZ = axis == 2 ? Math.max(VerifierCompat.minZ(box), range.getLayerRangeMin()) : VerifierCompat.minZ(box);
