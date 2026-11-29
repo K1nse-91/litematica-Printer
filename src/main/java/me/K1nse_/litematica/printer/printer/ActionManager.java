@@ -44,6 +44,7 @@ public class ActionManager {
     private static final long MANUAL_SCREEN_ALLOWANCE_MS = 1500L;
     private boolean waitForHorizontalLook = true;
     private boolean actionRequiresWaitModifyLook = false;
+    private boolean restoreLookAfterAction = false;
     private long lastQueuedLookTick = Long.MIN_VALUE;
     private float lastQueuedLookYaw;
     private float lastQueuedLookPitch;
@@ -106,9 +107,13 @@ public class ActionManager {
             clearQueue();
             return this;
         }
+        boolean sentPacketLook = false;
+        float origYaw = player.getYRot();
+        float origPitch = player.getXRot();
         if (!needWaitModifyLook && look != null && shouldSendQueuedLook(look)) {
             NetworkUtils.sendLookPacket(player, look);
             this.recordQueuedLook(look);
+            sentPacketLook = true;
         }
         if (!click.useItem && shouldWaitForServerLook(player, click)) {
             needWaitModifyLook = true;
@@ -165,6 +170,12 @@ public class ActionManager {
         } else if (!click.useShift && wasSneak) {
             setShift(player, true);
         }
+        if (this.restoreLookAfterAction && sentPacketLook) {
+            this.look = null;
+            NetworkUtils.sendLookPacketIgnoringQueuedLook(player, origYaw, origPitch);
+            this.lastQueuedLookYaw = origYaw;
+            this.lastQueuedLookPitch = origPitch;
+        }
         clearQueue();
         return this;
     }
@@ -186,6 +197,10 @@ public class ActionManager {
 
     public void setNeedWaitModifyLookFromAction(boolean actionRequiresWaitModifyLook) {
         this.actionRequiresWaitModifyLook = actionRequiresWaitModifyLook;
+    }
+
+    public void setRestoreLookAfterAction(boolean restoreLookAfterAction) {
+        this.restoreLookAfterAction = restoreLookAfterAction;
     }
 
     private boolean shouldWaitForServerLook(LocalPlayer player, QueuedClick click) {
@@ -249,6 +264,7 @@ public class ActionManager {
         this.needWaitModifyLook = false;
         this.waitForHorizontalLook = true;
         this.actionRequiresWaitModifyLook = false;
+        this.restoreLookAfterAction = false;
         this.look = null;
     }
 

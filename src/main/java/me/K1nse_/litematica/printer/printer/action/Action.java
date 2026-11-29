@@ -52,6 +52,10 @@ public class Action {
     protected int clickRepeatCount = 1;
     @Getter
     protected boolean needWaitModifyLook = false;
+    @Getter
+    protected boolean preservePitch = false;
+    @Getter
+    protected boolean restoreLookAfterAction = false;
 
     public Action() {
         this.sides = createDefaultSides();
@@ -85,6 +89,16 @@ public class Action {
 
     public Action setNeedWaitModifyLook() {
         return this.setNeedWaitModifyLook(true);
+    }
+
+    public Action setPreservePitch(boolean preservePitch) {
+        this.preservePitch = preservePitch;
+        return this;
+    }
+
+    public Action setRestoreLookAfterAction(boolean restoreLookAfterAction) {
+        this.restoreLookAfterAction = restoreLookAfterAction;
+        return this;
     }
 
     public @Nullable Item[] getRequiredItems(Block backup) {

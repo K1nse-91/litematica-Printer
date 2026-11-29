@@ -75,8 +75,9 @@ public final class PrintPlacementExecutor {
                 ActionManager.INSTANCE.useProtocolHitModifier(hitModifier);
             }
         }
-        ActionManager.INSTANCE.setLook(isUseItemAction ? action.getPlayerLook() : adjustHorizontalLook(action.getPlayerLook(), context));
+        ActionManager.INSTANCE.setLook(isUseItemAction ? action.getPlayerLook() : adjustHorizontalLook(action, context));
         ActionManager.INSTANCE.setNeedWaitModifyLookFromAction(action.isNeedWaitModifyLook());
+        ActionManager.INSTANCE.setRestoreLookAfterAction(action.isRestoreLookAfterAction());
         HudStatsManager.INSTANCE.trackExpectedBlockState(HudStatsManager.Mode.PRINT, blockPos, context.requiredState);
         HudStatsManager.INSTANCE.recordRateUnit(HudStatsManager.Mode.PRINT, 1);
         // 声音包确认（移植自 EMT）：纯发包放置时，服务端方块更新命中后才播放放置音效
@@ -115,9 +116,14 @@ public final class PrintPlacementExecutor {
     }
 
     @Nullable
-    private static PlayerLook adjustHorizontalLook(@Nullable PlayerLook playerLook, SchematicBlockContext context) {
+    private static PlayerLook adjustHorizontalLook(Action action, SchematicBlockContext context) {
+        PlayerLook playerLook = action.getPlayerLook();
         if (playerLook == null) {
             return null;
+        }
+        if (action.isPreservePitch() && context.client.player != null) {
+            ActionManager.INSTANCE.setWaitForHorizontalLook(false);
+            return new PlayerLook(playerLook.getYaw(), context.client.player.getXRot());
         }
         Direction primaryLookDirection = DirectionUtils.orderedByNearest(playerLook.getYaw(), playerLook.getPitch())[0];
         if (primaryLookDirection.getAxis().isHorizontal()) {

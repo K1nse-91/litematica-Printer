@@ -256,13 +256,18 @@ public class ArmorStandPrintTask implements PrintTask {
                 this.aborted = true;
                 return PrintTaskBuildResult.SKIP;
             }
-            // ArmorStandItem.useOn 按玩家视角 yaw 反向 180° 并按 45° 对齐生成朝向
-            float requiredPlayerYaw = Mth.wrapDegrees(reqStand.getYRot() + 180.0F);
             Action action = new Action()
                     .setItem(Items.ARMOR_STAND)
                     .setSides(Direction.DOWN)
-                    .setRequiresSupport()
-                    .setPlayerLook(requiredPlayerYaw, 0.0F);
+                    .setRequiresSupport();
+            if (Configs.Print.PRINT_ARMOR_STAND_ROTATION.getBooleanValue()
+                    && !isPlayerInSameArmorStandSector(player.getYRot(), reqStand.getYRot())) {
+                // ArmorStandItem.useOn 按玩家视角 yaw 反向 180° 并按 45° 对齐生成朝向；保留俯仰角并立刻发包还原
+                float requiredPlayerYaw = Mth.wrapDegrees(reqStand.getYRot() + 180.0F);
+                action.setPlayerLook(requiredPlayerYaw, player.getXRot())
+                        .setPreservePitch(true)
+                        .setRestoreLookAfterAction(true);
+            }
             return PrintTaskBuildResult.action(action, new StandTaskAction(true, null));
         }
 
@@ -275,6 +280,12 @@ public class ArmorStandPrintTask implements PrintTask {
 
         this.complete = true;
         return PrintTaskBuildResult.SKIP;
+    }
+
+    private static boolean isPlayerInSameArmorStandSector(float playerYaw, float standYaw) {
+        int playerSector = Math.floorMod(Mth.floor((Mth.wrapDegrees(playerYaw - 180.0F) + 22.5F) / 45.0F), 8);
+        int standSector = Math.floorMod(Mth.floor((Mth.wrapDegrees(standYaw) + 22.5F) / 45.0F), 8);
+        return playerSector == standSector;
     }
 
     @Override
