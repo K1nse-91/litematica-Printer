@@ -73,6 +73,7 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
         optionSet.addAll(Break.OPTIONS);          // 破坏
         optionSet.addAll(Hotkeys.OPTIONS);        // 热键
         optionSet.addAll(Print.OPTIONS);          // 打印
+        optionSet.addAll(SpecialPrint.OPTIONS);   // 特殊打印
         optionSet.addAll(Mine.OPTIONS);           // 挖掘
         optionSet.addAll(Fill.OPTIONS);           // 填充
         optionSet.addAll(Fluid.OPTIONS);          // 排流体
@@ -809,6 +810,11 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .defaultValue(false)
                 .build();
 
+        // 无轨矿车垫轨放置：原理图无铁轨只有矿车时，先放临时铁轨放置矿车，完成后再自动挖掉铁轨
+        public static final ConfigBoolean PRINT_RAILLESS_MINECART = bool("printRaillessMinecart")
+                .defaultValue(false)
+                .build();
+
         // 自动去皮
         public static final ConfigBoolean STRIP_LOGS = bool("printAutoStripLogs")
                 .defaultValue(false)
@@ -889,26 +895,30 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 PRINT_SCAN_WHITELIST,
                 PRINT_SCAN_WHITELIST_LIST,
                 PRINT_REPLACE,
-                REPLACEABLE_LIST,
-                SKIP_WATERLOGGED_BLOCK,
+                REPLACEABLE_LIST
+        );
+    }
 
-                // 5. 特殊方块与交互
-                PRINT_ICE_FOR_WATER,
-                PRINT_WATER,
-                PRINT_LAVA,
-                PRINT_FLUID_SAFE_ENCLOSURE,
-                PRINT_MINECART,
-                SAFELY_OBSERVER,
-                STRIP_LOGS,
-                NOTE_BLOCK_TUNING,
-                REPLACE_CORAL,
-                SUBSTITUTE_PLACEMENT,
-                SUBSTITUTE_LIST,
-                FILL_CAULDRON,
-                FILL_COMPOSTER,
-                FILL_COMPOSTER_WHITELIST,
-                BONEMEAL_CROPS,
-                BONEMEAL_CROPS_CLICKS
+    public static class SpecialPrint {
+        public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
+                Print.SKIP_WATERLOGGED_BLOCK,
+                Print.PRINT_ICE_FOR_WATER,
+                Print.PRINT_WATER,
+                Print.PRINT_LAVA,
+                Print.PRINT_FLUID_SAFE_ENCLOSURE,
+                Print.PRINT_MINECART,
+                Print.PRINT_RAILLESS_MINECART,
+                Print.SAFELY_OBSERVER,
+                Print.STRIP_LOGS,
+                Print.NOTE_BLOCK_TUNING,
+                Print.REPLACE_CORAL,
+                Print.SUBSTITUTE_PLACEMENT,
+                Print.SUBSTITUTE_LIST,
+                Print.FILL_CAULDRON,
+                Print.FILL_COMPOSTER,
+                Print.FILL_COMPOSTER_WHITELIST,
+                Print.BONEMEAL_CROPS,
+                Print.BONEMEAL_CROPS_CLICKS
         );
     }
 

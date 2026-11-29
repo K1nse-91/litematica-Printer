@@ -10,6 +10,8 @@ import me.K1nse_.litematica.printer.printer.action.ClickAction;
 import me.K1nse_.litematica.printer.utils.ConfigUtils;
 import me.K1nse_.litematica.printer.utils.InteractionUtils;
 import me.K1nse_.litematica.printer.utils.InventoryUtils;
+import fi.dy.masa.litematica.world.WorldSchematic;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
@@ -36,6 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * 铁轨与轨道矿车。
@@ -116,17 +119,44 @@ public class RailGuide extends Guide {
             return Result.SKIP;
         }
         boolean allowCreative = client.player.getAbilities().instabuild;
-        AABB railBox = new AABB(
-                blockPos.getX(), blockPos.getY(), blockPos.getZ(),
-                blockPos.getX() + 1.0D, blockPos.getY() + 1.2D, blockPos.getZ() + 1.0D
+        Map<Item, Integer> missingCounts = findMissingMinecartCounts(level, schematic, blockPos, allowCreative, false);
+        for (Item item : missingCounts.keySet()) {
+            if (!InventoryUtils.playerHasAccessToItem(client.player, item)) {
+                continue;
+            }
+            Action action = new ClickAction()
+                    .setItem(item)
+                    .setSides(buildRailClickSides(level, blockPos))
+                    .setShift(false)
+                    .setCooldownTicksOverride(Math.max(MINECART_SPAWN_COOLDOWN_TICKS, ConfigUtils.getPlaceCooldown()));
+            return Result.success(action);
+        }
+        return Result.SKIP;
+    }
+
+    /** 计算指定轨道/落地目标格中，原理图还缺少哪些矿车及对应数量。 */
+    public static Map<Item, Integer> findMissingMinecartCounts(
+            ClientLevel level,
+            WorldSchematic schematic,
+            BlockPos slotPos,
+            boolean allowCreative,
+            boolean raillessMode
+    ) {
+        double lowerMargin = raillessMode ? 0.35D : 0.15D;
+        double upperMargin = raillessMode ? 1.15D : 1.1D;
+        AABB scanBox = new AABB(
+                slotPos.getX(), slotPos.getY() - lowerMargin, slotPos.getZ(),
+                slotPos.getX() + 1.0D, slotPos.getY() + upperMargin, slotPos.getZ() + 1.0D
         );
         List<Entity> schematicEntities = schematic.getEntities(
                 (Entity) null,
-                railBox,
-                entity -> isMinecartOnRail(entity, blockPos, allowCreative)
+                scanBox,
+                entity -> raillessMode
+                        ? slotPos.equals(canonicalRaillessTargetPos(entity, schematic, allowCreative))
+                        : isMinecartInSlot(entity, slotPos, allowCreative, lowerMargin, upperMargin)
         );
         if (schematicEntities.isEmpty()) {
-            return Result.SKIP;
+            return Map.of();
         }
 
         Map<Item, Integer> requiredCounts = new LinkedHashMap<>();
@@ -137,43 +167,71 @@ public class RailGuide extends Guide {
             }
         }
         if (requiredCounts.isEmpty()) {
-            return Result.SKIP;
+            return Map.of();
         }
 
+        Map<Item, Integer> existingCounts = countWorldMinecarts(level, slotPos, lowerMargin, upperMargin);
+        Map<Item, Integer> missing = new LinkedHashMap<>();
+        for (Map.Entry<Item, Integer> entry : requiredCounts.entrySet()) {
+            int deficit = entry.getValue() - existingCounts.getOrDefault(entry.getKey(), 0);
+            if (deficit > 0) {
+                missing.put(entry.getKey(), deficit);
+            }
+        }
+        return missing;
+    }
+
+    public static Map<Item, Integer> countWorldMinecarts(
+            ClientLevel level,
+            BlockPos slotPos,
+            double lowerMargin,
+            double upperMargin
+    ) {
+        AABB worldBox = new AABB(
+                slotPos.getX(), slotPos.getY() - lowerMargin, slotPos.getZ(),
+                slotPos.getX() + 1.0D, slotPos.getY() + upperMargin, slotPos.getZ() + 1.0D
+        );
         List<Entity> worldEntities = level.getEntities(
                 (Entity) null,
-                railBox,
-                entity -> isMinecartOnRail(entity, blockPos, true)
+                worldBox,
+                entity -> isMinecartInSlot(entity, slotPos, true, lowerMargin, upperMargin)
         );
-        Map<Item, Integer> existingCounts = new HashMap<>();
+        Map<Item, Integer> counts = new HashMap<>();
         for (Entity entity : worldEntities) {
             Item item = minecartItemFor(entity, true);
             if (item != null) {
-                existingCounts.merge(item, 1, Integer::sum);
+                counts.merge(item, 1, Integer::sum);
             }
         }
-
-        for (Map.Entry<Item, Integer> entry : requiredCounts.entrySet()) {
-            Item item = entry.getKey();
-            if (existingCounts.getOrDefault(item, 0) >= entry.getValue()) {
-                continue;
-            }
-            if (!InventoryUtils.playerHasAccessToItem(client.player, item)) {
-                continue;
-            }
-            Action action = new ClickAction()
-                    .setItem(item)
-                    .setSides(buildRailClickSides())
-                    .setShift(false)
-                    .setCooldownTicksOverride(Math.max(MINECART_SPAWN_COOLDOWN_TICKS, ConfigUtils.getPlaceCooldown()));
-            return Result.success(action);
-        }
-        return Result.SKIP;
+        return counts;
     }
 
-    private Map<Direction, Vec3> buildRailClickSides() {
+    public static @Nullable BlockPos canonicalRaillessTargetPos(Entity entity, WorldSchematic schematic, boolean allowCreative) {
+        if (minecartItemFor(entity, allowCreative) == null) {
+            return null;
+        }
+        BlockPos entityPos = entity.blockPosition();
+        BlockState stateAtEntity = schematic.getBlockState(entityPos);
+        if (stateAtEntity.is(BlockTags.RAILS)) {
+            return null;
+        }
+        if (stateAtEntity.isAir()) {
+            if (schematic.getBlockState(entityPos.below()).is(BlockTags.RAILS)) {
+                return null;
+            }
+            return entityPos.immutable();
+        }
+        // 矿车放在箱子、灵魂沙等顶部略低于 1.0 的方块上时，blockPosition 落在下方方块内，临时铁轨需放在上方空气格
+        BlockPos abovePos = entityPos.above();
+        if (entity.getY() - entityPos.getY() >= 0.7D && schematic.getBlockState(abovePos).isAir()) {
+            return abovePos.immutable();
+        }
+        return null;
+    }
+
+    public static Map<Direction, Vec3> buildRailClickSides(ClientLevel level, BlockPos pos) {
         Map<Direction, Vec3> sides = new LinkedHashMap<>();
-        if (level.getBlockState(blockPos.above()).getCollisionShape(level, blockPos.above()).isEmpty()) {
+        if (level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty()) {
             sides.put(Direction.UP, new Vec3(0.0D, -0.875D, 0.0D));
         }
         for (Direction horizontal : Direction.Plane.HORIZONTAL) {
@@ -185,17 +243,23 @@ public class RailGuide extends Guide {
         return sides;
     }
 
-    private static boolean isMinecartOnRail(Entity entity, BlockPos railPos, boolean allowCreative) {
+    public static boolean isMinecartInSlot(
+            Entity entity,
+            BlockPos railPos,
+            boolean allowCreative,
+            double lowerMargin,
+            double upperMargin
+    ) {
         if (minecartItemFor(entity, allowCreative) == null) {
             return false;
         }
         return entity.getBlockX() == railPos.getX()
                 && entity.getBlockZ() == railPos.getZ()
-                && entity.getY() >= railPos.getY() - 0.15D
-                && entity.getY() <= railPos.getY() + 1.1D;
+                && entity.getY() >= railPos.getY() - lowerMargin
+                && entity.getY() <= railPos.getY() + upperMargin;
     }
 
-    private static Item minecartItemFor(Entity entity, boolean allowCreative) {
+    public static @Nullable Item minecartItemFor(Entity entity, boolean allowCreative) {
         if (entity instanceof Minecart) {
             return Items.MINECART;
         }

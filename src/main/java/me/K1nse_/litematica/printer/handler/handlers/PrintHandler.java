@@ -12,6 +12,7 @@ import me.K1nse_.litematica.printer.handler.handlers.print.PrintPlacementResult;
 import me.K1nse_.litematica.printer.handler.handlers.print.PrintTaskAction;
 import me.K1nse_.litematica.printer.handler.handlers.print.PrintTaskBuildResult;
 import me.K1nse_.litematica.printer.handler.handlers.print.PrintTaskController;
+import me.K1nse_.litematica.printer.handler.handlers.print.RaillessMinecartPrintTask;
 import me.K1nse_.litematica.printer.handler.handlers.print.SortedSchematicTargetQueue;
 import me.K1nse_.litematica.printer.printer.*;
 import me.K1nse_.litematica.printer.printer.action.Action;
@@ -120,6 +121,7 @@ public class PrintHandler extends Module {
         this.printTaskAction = null;
         this.ctx = null;
         this.printTasks.clear();
+        RaillessMinecartPrintTask.clearRuntimeState();
         this.sortedTargets.clear();
         this.pendingGroups.clear();
         this.groupCollecting = true;
@@ -139,20 +141,66 @@ public class PrintHandler extends Module {
             this.sortedTargets.clear();
             return List.of(activeTaskPos);
         }
+        Iterable<BlockPos> basePositions;
         if (!Configs.Print.PRINT_SORT_TARGETS.getBooleanValue()) {
             this.sortedTargets.clear();
-            return this.getCachedFilteredIterationPositions(playerInteractionBox, ScanIntent.PRINT, pos -> true);
-        }
-        if (schematic == null || player == null) {
+            basePositions = this.getCachedFilteredIterationPositions(playerInteractionBox, ScanIntent.PRINT, pos -> true);
+        } else if (schematic == null || player == null) {
             this.sortedTargets.clear();
-            return playerInteractionBox;
+            basePositions = playerInteractionBox;
+        } else {
+            List<PrinterBox> scanSourceBoxes = this.getScanSourceBoxes(playerInteractionBox);
+            if (scanSourceBoxes.isEmpty()) {
+                this.sortedTargets.clear();
+                basePositions = List.of();
+            } else {
+                basePositions = this.sortedTargets.iterable(scanSourceBoxes, level, schematic, player, getScanGuardLimit());
+            }
         }
-        List<PrinterBox> scanSourceBoxes = this.getScanSourceBoxes(playerInteractionBox);
-        if (scanSourceBoxes.isEmpty()) {
-            this.sortedTargets.clear();
-            return List.of();
+        if (!Configs.Print.PRINT_RAILLESS_MINECART.getBooleanValue() || schematic == null || level == null || player == null) {
+            return basePositions;
         }
-        return this.sortedTargets.iterable(scanSourceBoxes, level, schematic, player, getScanGuardLimit());
+        return this.appendRaillessMinecartCandidates(basePositions, playerInteractionBox, schematic);
+    }
+
+    private Iterable<BlockPos> appendRaillessMinecartCandidates(
+            Iterable<BlockPos> basePositions,
+            PrinterBox playerInteractionBox,
+            WorldSchematic schematic
+    ) {
+        return () -> new Iterator<>() {
+            private final Iterator<BlockPos> baseIter = basePositions.iterator();
+            private Iterator<BlockPos> extraIter;
+
+            @Override
+            public boolean hasNext() {
+                if (this.baseIter.hasNext()) {
+                    return true;
+                }
+                if (this.extraIter == null) {
+                    List<BlockPos> extras = RaillessMinecartPrintTask.collectCandidatePositions(
+                            level,
+                            schematic,
+                            player,
+                            playerInteractionBox,
+                            pos -> canReachIterationPosition(pos)
+                                    && isInSelectionRange(pos)
+                                    && !isBlockPosOnCooldown(pos)
+                                    && !InteractionUtils.INSTANCE.isRecentlyBroken(pos)
+                    );
+                    this.extraIter = extras.iterator();
+                }
+                return this.extraIter.hasNext();
+            }
+
+            @Override
+            public BlockPos next() {
+                if (this.baseIter.hasNext()) {
+                    return this.baseIter.next();
+                }
+                return this.extraIter.next();
+            }
+        };
     }
 
     @Override
@@ -424,7 +472,7 @@ public class PrintHandler extends Module {
     }
 
     private void trackForRetry(BlockPos pos, @Nullable BlockState requiredState) {
-        if (pos == null || requiredState == null || this.level == null) {
+        if (pos == null || requiredState == null || requiredState.isAir() || this.level == null) {
             return;
         }
         if (!Configs.Print.PRINT_USE_PACKET.getBooleanValue()) {

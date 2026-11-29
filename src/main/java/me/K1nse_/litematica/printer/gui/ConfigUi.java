@@ -100,6 +100,7 @@ public class ConfigUi extends GuiConfigsBase {
         PLACEMENT(I18n.of("category.placement")),
         BREAK(I18n.of("category.break")),
         PRINT(I18n.of("category.print")),
+        SPECIAL_PRINT(I18n.of("category.specialPrint")),
         EXCAVATE(I18n.of("category.mine")),
         FILL(I18n.of("category.fill")),
         FLUID(I18n.of("category.fluid")),
@@ -128,6 +129,7 @@ public class ConfigUi extends GuiConfigsBase {
                 case PLACEMENT -> Configs.Placement.OPTIONS;
                 case BREAK -> Configs.Break.OPTIONS;
                 case PRINT -> Configs.Print.OPTIONS;
+                case SPECIAL_PRINT -> Configs.SpecialPrint.OPTIONS;
                 case EXCAVATE -> Configs.Mine.OPTIONS;
                 case FILL -> Configs.Fill.OPTIONS;
                 case FLUID -> Configs.Fluid.OPTIONS;
