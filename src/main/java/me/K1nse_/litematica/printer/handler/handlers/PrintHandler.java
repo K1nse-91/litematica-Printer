@@ -11,6 +11,8 @@ import me.K1nse_.litematica.printer.handler.handlers.print.PrintPlacementExecuto
 import me.K1nse_.litematica.printer.handler.handlers.print.PrintPlacementResult;
 import me.K1nse_.litematica.printer.handler.handlers.print.PrintTaskAction;
 import me.K1nse_.litematica.printer.handler.handlers.print.PrintTaskBuildResult;
+import me.K1nse_.litematica.printer.handler.handlers.print.ArmorStandPrintTask;
+import me.K1nse_.litematica.printer.handler.handlers.print.ItemFramePrintTask;
 import me.K1nse_.litematica.printer.handler.handlers.print.PrintTaskController;
 import me.K1nse_.litematica.printer.handler.handlers.print.RaillessMinecartPrintTask;
 import me.K1nse_.litematica.printer.handler.handlers.print.SortedSchematicTargetQueue;
@@ -122,6 +124,8 @@ public class PrintHandler extends Module {
         this.ctx = null;
         this.printTasks.clear();
         RaillessMinecartPrintTask.clearRuntimeState();
+        ItemFramePrintTask.clearRuntimeState();
+        ArmorStandPrintTask.clearRuntimeState();
         this.sortedTargets.clear();
         this.pendingGroups.clear();
         this.groupCollecting = true;
@@ -157,13 +161,16 @@ public class PrintHandler extends Module {
                 basePositions = this.sortedTargets.iterable(scanSourceBoxes, level, schematic, player, getScanGuardLimit());
             }
         }
-        if (!Configs.Print.PRINT_RAILLESS_MINECART.getBooleanValue() || schematic == null || level == null || player == null) {
+        boolean anyEntityTaskEnabled = Configs.Print.PRINT_RAILLESS_MINECART.getBooleanValue()
+                || Configs.Print.PRINT_ITEM_FRAME.getBooleanValue()
+                || Configs.Print.PRINT_ARMOR_STAND.getBooleanValue();
+        if (!anyEntityTaskEnabled || schematic == null || level == null || player == null) {
             return basePositions;
         }
-        return this.appendRaillessMinecartCandidates(basePositions, playerInteractionBox, schematic);
+        return this.appendEntityTaskCandidates(basePositions, playerInteractionBox, schematic);
     }
 
-    private Iterable<BlockPos> appendRaillessMinecartCandidates(
+    private Iterable<BlockPos> appendEntityTaskCandidates(
             Iterable<BlockPos> basePositions,
             PrinterBox playerInteractionBox,
             WorldSchematic schematic
@@ -178,17 +185,15 @@ public class PrintHandler extends Module {
                     return true;
                 }
                 if (this.extraIter == null) {
-                    List<BlockPos> extras = RaillessMinecartPrintTask.collectCandidatePositions(
-                            level,
-                            schematic,
-                            player,
-                            playerInteractionBox,
-                            pos -> canReachIterationPosition(pos)
-                                    && isInSelectionRange(pos)
-                                    && !isBlockPosOnCooldown(pos)
-                                    && !InteractionUtils.INSTANCE.isRecentlyBroken(pos)
-                    );
-                    this.extraIter = extras.iterator();
+                    java.util.function.Predicate<BlockPos> commonFilter = pos -> canReachIterationPosition(pos)
+                            && isInSelectionRange(pos)
+                            && !isBlockPosOnCooldown(pos)
+                            && !InteractionUtils.INSTANCE.isRecentlyBroken(pos);
+                    java.util.LinkedHashSet<BlockPos> merged = new java.util.LinkedHashSet<>();
+                    merged.addAll(RaillessMinecartPrintTask.collectCandidatePositions(level, schematic, player, playerInteractionBox, commonFilter));
+                    merged.addAll(ItemFramePrintTask.collectCandidatePositions(level, schematic, player, playerInteractionBox, commonFilter));
+                    merged.addAll(ArmorStandPrintTask.collectCandidatePositions(level, schematic, player, playerInteractionBox, commonFilter));
+                    this.extraIter = merged.iterator();
                 }
                 return this.extraIter.hasNext();
             }

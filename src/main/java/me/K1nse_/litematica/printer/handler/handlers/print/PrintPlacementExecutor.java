@@ -9,6 +9,7 @@ import me.K1nse_.litematica.printer.printer.PlayerLook;
 import me.K1nse_.litematica.printer.printer.SchematicBlockContext;
 import me.K1nse_.litematica.printer.printer.action.Action;
 import me.K1nse_.litematica.printer.printer.action.ClickAction;
+import me.K1nse_.litematica.printer.printer.action.EntityInteractAction;
 import me.K1nse_.litematica.printer.printer.action.UseItemAction;
 import me.K1nse_.litematica.printer.utils.ConfigUtils;
 import me.K1nse_.litematica.printer.utils.InventoryUtils;
@@ -19,9 +20,12 @@ import me.K1nse_.litematica.printer.utils.mods.LitematicaUtils;
 import me.K1nse_.litematica.printer.utils.mods.TakeItOutUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
@@ -29,6 +33,9 @@ public final class PrintPlacementExecutor {
     private static final Item[] EMPTY_HAND_ITEMS = {Items.AIR};
 
     public PrintPlacementResult execute(SchematicBlockContext context, Action action, @Nullable PrintTaskAction taskAction) {
+        if (action instanceof EntityInteractAction entityAction) {
+            return this.executeEntityInteract(context, entityAction, taskAction);
+        }
         BlockPos blockPos = context.blockPos;
         if (Configs.Placement.FALLING_CHECK.getBooleanValue() && context.requiredState.getBlock() instanceof FallingBlock) {
             BlockPos downPos = blockPos.below();
@@ -124,6 +131,48 @@ public final class PrintPlacementExecutor {
 
     private static Item[] normalizeRequiredItems(@Nullable Item[] requiredItems) {
         return requiredItems == null || requiredItems.length == 0 ? EMPTY_HAND_ITEMS : requiredItems;
+    }
+
+    private PrintPlacementResult executeEntityInteract(
+            SchematicBlockContext context,
+            EntityInteractAction action,
+            @Nullable PrintTaskAction taskAction
+    ) {
+        Entity targetEntity = action.getTargetEntity();
+        if (context.client.player == null || context.client.gameMode == null || targetEntity == null || targetEntity.isRemoved()) {
+            return PrintPlacementResult.failure(false, shouldStopAfterTaskAction(taskAction));
+        }
+        if (!context.client.player.isWithinEntityInteractionRange(targetEntity, 0.5D)) {
+            HudStatsManager.INSTANCE.recordDeferred(HudStatsManager.Mode.PRINT, "超出实体交互距离");
+            return PrintPlacementResult.failure(false, shouldStopAfterTaskAction(taskAction));
+        }
+        if (action.requiresItemSwitch()) {
+            Item[] requiredItems = normalizeRequiredItems(action.getRequiredItems(context.requiredState.getBlock()));
+            if (!InventoryUtils.switchToItems(context.client.player, requiredItems)) {
+                HudStatsManager.INSTANCE.recordDeferred(HudStatsManager.Mode.PRINT, "缺少材料");
+                return PrintPlacementResult.failure(false,
+                        shouldStopAfterTaskAction(taskAction)
+                                || me.K1nse_.litematica.printer.printer.zxy.inventory.InventoryUtils.shouldPauseForSwitchRequest()
+                                || TakeItOutUtils.isAwaitingStack());
+            }
+            if (!InventoryUtils.isHoldingAnyItem(context.client.player, requiredItems)) {
+                HudStatsManager.INSTANCE.recordDeferred(HudStatsManager.Mode.PRINT, "等待物品同步");
+                return PrintPlacementResult.failure(false, true);
+            }
+        }
+        Vec3 hitPos = targetEntity.getBoundingBox().getCenter();
+        context.client.gameMode.interact(
+                context.client.player,
+                targetEntity,
+                new EntityHitResult(targetEntity, hitPos),
+                InteractionHand.MAIN_HAND
+        );
+        HudStatsManager.INSTANCE.recordStatus(HudStatsManager.Mode.PRINT, "运行中");
+        HudStatsManager.INSTANCE.recordRateUnit(HudStatsManager.Mode.PRINT, 1);
+        int cooldownTicks = action.getCooldownTicksOverride() >= 0
+                ? action.getCooldownTicksOverride()
+                : ConfigUtils.getPlaceCooldown();
+        return new PrintPlacementResult(action.isConsumeEffectiveExecution(), true, PrintPlacementResult.TaskEvent.SUCCESS, cooldownTicks);
     }
 
     private static boolean shouldStopAfterTaskAction(@Nullable PrintTaskAction taskAction) {

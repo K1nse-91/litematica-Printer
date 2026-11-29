@@ -73,6 +73,11 @@ public class Action {
         return this;
     }
 
+    public Action setPlayerLook(float yaw, float pitch) {
+        this.playerLook = new PlayerLook(yaw, pitch);
+        return this;
+    }
+
     public Action setNeedWaitModifyLook(boolean needWaitModifyLook) {
         this.needWaitModifyLook = needWaitModifyLook;
         return this;

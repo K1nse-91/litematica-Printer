@@ -8,7 +8,9 @@ import java.util.List;
 public final class PrintTasks {
     private static final List<PrintTaskFactory> FACTORIES = List.of(
             WaterPrintTask::tryCreate,
-            RaillessMinecartPrintTask::tryCreate
+            RaillessMinecartPrintTask::tryCreate,
+            ItemFramePrintTask::tryCreate,
+            ArmorStandPrintTask::tryCreate
     );
 
     private PrintTasks() {

@@ -815,6 +815,16 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .defaultValue(false)
                 .build();
 
+        // 自动放置展示框（含荧光展示框）：按朝向贴面、填入物品并自动旋转到目标角度
+        public static final ConfigBoolean PRINT_ITEM_FRAME = bool("printItemFrame")
+                .defaultValue(false)
+                .build();
+
+        // 自动放置盔甲架：按原理图朝向放置，并自动穿戴对应的四件套防具
+        public static final ConfigBoolean PRINT_ARMOR_STAND = bool("printArmorStand")
+                .defaultValue(false)
+                .build();
+
         // 自动去皮
         public static final ConfigBoolean STRIP_LOGS = bool("printAutoStripLogs")
                 .defaultValue(false)
@@ -908,6 +918,8 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 Print.PRINT_FLUID_SAFE_ENCLOSURE,
                 Print.PRINT_MINECART,
                 Print.PRINT_RAILLESS_MINECART,
+                Print.PRINT_ITEM_FRAME,
+                Print.PRINT_ARMOR_STAND,
                 Print.SAFELY_OBSERVER,
                 Print.STRIP_LOGS,
                 Print.NOTE_BLOCK_TUNING,
