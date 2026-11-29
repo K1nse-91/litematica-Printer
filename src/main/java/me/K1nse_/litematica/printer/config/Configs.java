@@ -788,6 +788,22 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .defaultValue(false)
                 .build();
 
+        // 自动放置水（含水源及含水方块注水）
+        public static final ConfigBoolean PRINT_WATER = bool("printWater")
+                .defaultValue(false)
+                .build();
+
+        // 自动放置岩浆
+        public static final ConfigBoolean PRINT_LAVA = bool("printLava")
+                .defaultValue(false)
+                .build();
+
+        // 流体安全封口检查：仅在下方及四周按原理图封好后倒水/倒岩浆，防止漫流
+        public static final ConfigBoolean PRINT_FLUID_SAFE_ENCLOSURE = bool("printFluidSafeEnclosure")
+                .defaultValue(true)
+                .setVisible(() -> PRINT_WATER.getBooleanValue() || PRINT_LAVA.getBooleanValue())
+                .build();
+
         // 自动去皮
         public static final ConfigBoolean STRIP_LOGS = bool("printAutoStripLogs")
                 .defaultValue(false)
@@ -873,6 +889,9 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
 
                 // 5. 特殊方块与交互
                 PRINT_ICE_FOR_WATER,
+                PRINT_WATER,
+                PRINT_LAVA,
+                PRINT_FLUID_SAFE_ENCLOSURE,
                 SAFELY_OBSERVER,
                 STRIP_LOGS,
                 NOTE_BLOCK_TUNING,

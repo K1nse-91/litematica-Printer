@@ -156,6 +156,31 @@ public class BlockStateUtils extends BlockUtils {
         return isSourceWaterOrBubbleColumn(currentState);
     }
 
+    public static boolean isLavaSource(BlockState blockState) {
+        return blockState.is(Blocks.LAVA) && blockState.getValue(LiquidBlock.LEVEL) == 0;
+    }
+
+    public static boolean hasSourceLavaFluid(BlockState blockState) {
+        FluidState fluidState = blockState.getFluidState();
+        return fluidState.is(FluidTags.LAVA) && fluidState.isSource();
+    }
+
+    public static boolean isWaterloggedTarget(BlockState requiredState) {
+        return requiredState.hasProperty(BlockStateProperties.WATERLOGGED)
+                && requiredState.getValue(BlockStateProperties.WATERLOGGED);
+    }
+
+    public static boolean isCurrentWaterlogged(BlockState currentState) {
+        return currentState.hasProperty(BlockStateProperties.WATERLOGGED)
+                && currentState.getValue(BlockStateProperties.WATERLOGGED);
+    }
+
+    public static boolean isDryWaterloggedBlock(BlockState requiredState, BlockState currentState) {
+        return isWaterloggedTarget(requiredState)
+                && currentState.getBlock() == requiredState.getBlock()
+                && !isCurrentWaterlogged(currentState);
+    }
+
     /** 区块列是否已加载（移植自 EMT，供自动寻路扫描） */
     public static boolean isColumnLoaded(net.minecraft.client.multiplayer.ClientLevel level, int chunkX, int chunkZ) {
         return level.getChunkSource().hasChunk(chunkX, chunkZ);

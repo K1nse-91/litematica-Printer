@@ -308,6 +308,8 @@ public abstract class MixinMultiPlayerGameMode implements MultiPlayerGameModeExt
     //$$ @Shadow public abstract InteractionResult useItemOn(LocalPlayer player,ClientLevel level, InteractionHand hand, BlockHitResult blockHitResult);
     //#endif
 
+    @Shadow public abstract InteractionResult useItem(Player player, InteractionHand hand);
+
     // @formatter:on
 
     /** 探针：原版在按住攻击键（或未按住）时的破坏处理是否干扰了打印机的蓄力目标 */
@@ -384,6 +386,35 @@ public abstract class MixinMultiPlayerGameMode implements MultiPlayerGameModeExt
         NetworkUtils.sendPacket(sequence -> new ServerboundUseItemOnPacket(hand, blockHit, sequence));
         //#else
         //$$ NetworkUtils.sendPacket(sequence -> new ServerboundUseItemOnPacket(hand, blockHit));
+        //#endif
+        return InteractionResult.PASS;
+    }
+
+    @Override
+    public InteractionResult litematica_printer$useItem(boolean localPrediction, InteractionHand hand, float yRot, float xRot) {
+        LocalPlayer player = this.minecraft.player;
+        if (player == null || this.minecraft.level == null) {
+            return InteractionResult.FAIL;
+        }
+        if (localPrediction) {
+            float prevYRot = player.getYRot();
+            float prevXRot = player.getXRot();
+            try {
+                player.setYRot(yRot);
+                player.setXRot(xRot);
+                return useItem(player, hand);
+            } finally {
+                player.setYRot(prevYRot);
+                player.setXRot(prevXRot);
+            }
+        }
+        this.ensureHasSentCarriedItem();
+        //#if MC > 12006
+        NetworkUtils.sendPacket(sequence -> new net.minecraft.network.protocol.game.ServerboundUseItemPacket(hand, sequence, yRot, xRot));
+        //#elseif MC > 11802
+        //$$ NetworkUtils.sendPacket(sequence -> new net.minecraft.network.protocol.game.ServerboundUseItemPacket(hand, sequence));
+        //#else
+        //$$ NetworkUtils.sendPacket(new net.minecraft.network.protocol.game.ServerboundUseItemPacket(hand));
         //#endif
         return InteractionResult.PASS;
     }

@@ -9,6 +9,7 @@ import me.K1nse_.litematica.printer.printer.PlayerLook;
 import me.K1nse_.litematica.printer.printer.SchematicBlockContext;
 import me.K1nse_.litematica.printer.printer.action.Action;
 import me.K1nse_.litematica.printer.printer.action.ClickAction;
+import me.K1nse_.litematica.printer.printer.action.UseItemAction;
 import me.K1nse_.litematica.printer.utils.ConfigUtils;
 import me.K1nse_.litematica.printer.utils.InventoryUtils;
 import me.K1nse_.litematica.printer.utils.PacketSoundConfirmationTracker;
@@ -59,12 +60,15 @@ public final class PrintPlacementExecutor {
         }
 
         boolean useShift = getUseShift(context, action, side);
+        boolean isUseItemAction = action instanceof UseItemAction;
         action.queueAction(blockPos, side, useShift, context.client.player, requiredItems);
-        Vec3 hitModifier = LitematicaUtils.usePrecisionPlacement(blockPos, context.requiredState);
-        if (hitModifier != null) {
-            ActionManager.INSTANCE.useProtocolHitModifier(hitModifier);
+        if (!isUseItemAction) {
+            Vec3 hitModifier = LitematicaUtils.usePrecisionPlacement(blockPos, context.requiredState);
+            if (hitModifier != null) {
+                ActionManager.INSTANCE.useProtocolHitModifier(hitModifier);
+            }
         }
-        ActionManager.INSTANCE.setLook(adjustHorizontalLook(action.getPlayerLook(), context));
+        ActionManager.INSTANCE.setLook(isUseItemAction ? action.getPlayerLook() : adjustHorizontalLook(action.getPlayerLook(), context));
         ActionManager.INSTANCE.setNeedWaitModifyLookFromAction(action.isNeedWaitModifyLook());
         HudStatsManager.INSTANCE.trackExpectedBlockState(HudStatsManager.Mode.PRINT, blockPos, context.requiredState);
         HudStatsManager.INSTANCE.recordRateUnit(HudStatsManager.Mode.PRINT, 1);
@@ -86,7 +90,8 @@ public final class PrintPlacementExecutor {
         }
 
         boolean skipIteration = needWaitModifyLook
-                || shouldStopAfterTaskAction(taskAction);
+                || shouldStopAfterTaskAction(taskAction)
+                || (action instanceof UseItemAction useItemAction && useItemAction.shouldStopTickAfterSend(context.client.player));
         int cooldownTicks = action.getCooldownTicksOverride() >= 0
                 ? action.getCooldownTicksOverride()
                 : ConfigUtils.getPlaceCooldown();

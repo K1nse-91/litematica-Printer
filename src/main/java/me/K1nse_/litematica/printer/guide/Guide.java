@@ -46,8 +46,10 @@ public abstract class Guide extends BlockStateUtils {
         }
 
         if (state == BlockMatchResult.MISSING) {
-            // 水相关方块由 WaterGuide 特判处理，不能在这里提前拦掉
-            if (!BlockStateUtils.isWaterBlock(requiredState) && !requiredState.canSurvive(level, blockPos)) {
+            // 流体/含水方块由 WaterGuide / LavaGuide 特判处理，不能在这里提前拦掉
+            if (!BlockStateUtils.isWaterBlock(requiredState)
+                    && !BlockStateUtils.isLavaSource(requiredState)
+                    && !requiredState.canSurvive(level, blockPos)) {
                 return Result.PASS;
             }
             // 双格方块的上半部分由下半部分生成，缺失时不独立放置

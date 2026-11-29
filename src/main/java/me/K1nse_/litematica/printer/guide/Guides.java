@@ -18,9 +18,10 @@ public class Guides {
 
     private Guides() {
         // ============================================================
-        // 水源/含水方块兜底规则（跨 tick 破冰放水流程由 PrintTaskController 处理）
+        // 水源/岩浆源/含水方块规则（跨 tick 破冰放水流程由 PrintTaskController 处理）
         // ============================================================
         register(WaterGuide.class);
+        register(LavaGuide.class);
 
         // ============================================================
         // 跳过指南（对无需放置的方块直接跳过，优先级低于 WaterGuide）

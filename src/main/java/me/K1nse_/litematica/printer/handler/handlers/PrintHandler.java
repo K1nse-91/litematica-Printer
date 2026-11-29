@@ -16,6 +16,7 @@ import me.K1nse_.litematica.printer.handler.handlers.print.SortedSchematicTarget
 import me.K1nse_.litematica.printer.printer.*;
 import me.K1nse_.litematica.printer.printer.action.Action;
 import me.K1nse_.litematica.printer.utils.*;
+import me.K1nse_.litematica.printer.utils.minecraft.BlockStateUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.state.BlockState;
@@ -381,7 +382,7 @@ public class PrintHandler extends Module {
             RetryEntry record = entry.getValue();
             BlockPos pos = record.pos();
             BlockState actual = this.level.getBlockState(pos);
-            if (!actual.isAir() && actual.getBlock() == record.requiredState().getBlock()) {
+            if (isRetrySatisfied(record.requiredState(), actual)) {
                 iterator.remove();
                 continue;
             }
@@ -407,6 +408,19 @@ public class PrintHandler extends Module {
             retryAction.ifPresent(action -> this.placementExecutor.execute(retryCtx, action,
                     this.printTasks.createActionHandle(retryCtx, action)));
         }
+    }
+
+    private static boolean isRetrySatisfied(BlockState required, BlockState actual) {
+        if (BlockStateUtils.isWaterloggedTarget(required)) {
+            return actual.getBlock() == required.getBlock() && BlockStateUtils.isCurrentWaterlogged(actual);
+        }
+        if (BlockStateUtils.isLavaSource(required)) {
+            return BlockStateUtils.hasSourceLavaFluid(actual);
+        }
+        if (BlockStateUtils.isWaterBlock(required)) {
+            return BlockStateUtils.hasSourceWaterFluid(actual);
+        }
+        return !actual.isAir() && actual.getBlock() == required.getBlock();
     }
 
     private void trackForRetry(BlockPos pos, @Nullable BlockState requiredState) {

@@ -77,6 +77,15 @@ public class ActionManager {
         this.queuedClick.expectItems(expectedItems);
     }
 
+    /** 排队一次物品右键使用（水桶/岩浆桶等通过精确视角射线触发的物品） */
+    public void queueUseItem(@NotNull BlockPos target, float yaw, float pitch, @Nullable Item[] expectedItems, boolean localPrediction) {
+        if (Configs.Placement.PLACE_INTERVAL.getIntegerValue() != 0 && this.queuedClick != null) {
+            return;
+        }
+        this.queuedClick = new QueuedClick(target, yaw, pitch, localPrediction);
+        this.queuedClick.expectItems(expectedItems);
+    }
+
     public void useProtocolHitModifier(@NotNull Vec3 hitModifier) {
         if (this.queuedClick != null) {
             this.queuedClick.useProtocolHit(hitModifier);
@@ -101,7 +110,7 @@ public class ActionManager {
             NetworkUtils.sendLookPacket(player, look);
             this.recordQueuedLook(look);
         }
-        if (shouldWaitForServerLook(player, click)) {
+        if (!click.useItem && shouldWaitForServerLook(player, click)) {
             needWaitModifyLook = true;
             return this;
         }
@@ -142,9 +151,13 @@ public class ActionManager {
         }
         MultiPlayerGameModeExtension gameModeExtension = (MultiPlayerGameModeExtension) Reference.MINECRAFT.gameMode;
         if (gameModeExtension != null) {
-            BlockHitResult blockHitResult = new BlockHitResult(hitVec, click.side, click.target, false);
-            for (int i = 0; i < click.repeatCount; i++) {
-                gameModeExtension.litematica_printer$useItemOn(click.localPrediction, InteractionHand.MAIN_HAND, blockHitResult);
+            if (click.useItem) {
+                gameModeExtension.litematica_printer$useItem(click.localPrediction, InteractionHand.MAIN_HAND, click.useItemYaw, click.useItemPitch);
+            } else {
+                BlockHitResult blockHitResult = new BlockHitResult(hitVec, click.side, click.target, false);
+                for (int i = 0; i < click.repeatCount; i++) {
+                    gameModeExtension.litematica_printer$useItemOn(click.localPrediction, InteractionHand.MAIN_HAND, blockHitResult);
+                }
             }
         }
         if (click.useShift && !wasSneak) {

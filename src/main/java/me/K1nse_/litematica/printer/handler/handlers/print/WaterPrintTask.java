@@ -253,6 +253,11 @@ public class WaterPrintTask implements PrintTask {
             return true;
         }
         if (isDryWaterloggedBlock(context.requiredState, context.currentState)) {
+            if (Configs.Print.PRINT_WATER.getBooleanValue()
+                    && context.client.player != null
+                    && me.K1nse_.litematica.printer.utils.InventoryUtils.playerHasAccessToItem(context.client.player, Items.WATER_BUCKET)) {
+                return false;
+            }
             return InteractionUtils.canBreakBlock(context.blockPos)
                     && canStartIceWaterWorkflow(context.level, context.blockPos);
         }
