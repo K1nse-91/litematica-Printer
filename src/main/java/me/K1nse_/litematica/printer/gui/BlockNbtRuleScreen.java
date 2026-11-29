@@ -136,7 +136,11 @@ public class BlockNbtRuleScreen extends GuiBase {
                     Minecraft.getInstance().font);
             this.matcherField.setBordered(false);
             this.matcherField.setTextColor(0xFFFFFFFF);
+            //#if MC >= 260100
             this.matcherField.setValueWrapper(this.initialMatcher);
+            //#else
+            //$$ this.matcherField.setTextWrapper(this.initialMatcher);
+            //#endif
         }
         this.matcherField.setXWrapper(px + PAD + 42);
         this.matcherField.setYWrapper(py + 38);
@@ -148,7 +152,11 @@ public class BlockNbtRuleScreen extends GuiBase {
                     PANEL_W - PAD * 2 - 124, 14, Minecraft.getInstance().font);
             field.setBordered(false);
             field.setTextColor(0xFFFFFFFF);
+            //#if MC >= 260100
             field.setValueWrapper(this.initialValues.getOrDefault(this.paths.get(i), ""));
+            //#else
+            //$$ field.setTextWrapper(this.initialValues.getOrDefault(this.paths.get(i), ""));
+            //#endif
             this.valueFields.add(field);
             this.addTextField(field, f -> true);
         }

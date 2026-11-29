@@ -105,7 +105,9 @@ public class ConfigUi extends GuiConfigsBase {
         FILL(I18n.of("category.fill")),
         FLUID(I18n.of("category.fluid")),
         BEDROCK(I18n.of("category.bedrock")),
+        //#if MC >= 260100
         GO(I18n.of("category.go")),
+        //#endif
         SPECIAL(I18n.of("category.special"));
 
         private final I18n i18n;
@@ -134,7 +136,9 @@ public class ConfigUi extends GuiConfigsBase {
                 case FILL -> Configs.Fill.OPTIONS;
                 case FLUID -> Configs.Fluid.OPTIONS;
                 case BEDROCK -> Configs.Bedrock.OPTIONS;
+                //#if MC >= 260100
                 case GO -> Configs.Go.OPTIONS;
+                //#endif
                 case SPECIAL -> Configs.Special.OPTIONS;
             };
         }

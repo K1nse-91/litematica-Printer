@@ -26,7 +26,11 @@ import fi.dy.masa.malilib.gui.Message.MessageType;
 import fi.dy.masa.malilib.interfaces.ICompletionListener;
 import fi.dy.masa.malilib.util.StringUtils;
 import fi.dy.masa.malilib.util.game.BlockUtils;
+//#if MC >= 260100
 import fi.dy.masa.malilib.util.position.IntBoundingBox;
+//#else
+//$$ import fi.dy.masa.malilib.util.IntBoundingBox;
+//#endif
 //#if MC >= 260200
 //$$ import fi.dy.masa.malilib.util.position.LayerRange;
 //#else
@@ -655,7 +659,11 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
    }
 
    private static long chunkPosToLong(ChunkPos pos) {
+      //#if MC >= 260100
       return pos.pack();
+      //#else
+      //$$ return ChunkPos.asLong(pos.x, pos.z);
+      //#endif
    }
 
    private boolean neighborsLoaded(long chunkKey) {

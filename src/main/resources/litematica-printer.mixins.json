@@ -2,6 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "me.K1nse_.litematica.printer.mixin",
+  "plugin": "me.K1nse_.litematica.printer.mixin.PrinterMixinPlugin",
   "compatibilityLevel": "${compatibility_level}",
   "mixins": [
     "printer.litematica.EasyPlaceUtilsAccessor",

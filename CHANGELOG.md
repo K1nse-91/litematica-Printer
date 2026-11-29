@@ -2,9 +2,10 @@
 所有显著的变更都会记录在这个文件中，遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/) 规范。
 本项目的版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)（主版本.次版本.补丁版本，如 1.2.3）。
 
-### 近期更新日志（26.1 - 26.3 分支）
+### 近期更新日志（1.21.11 / 26.1 - 26.3 分支）
 
 #### 2026-11-29
+- **恢复并适配 Minecraft `1.21.11` 独立构建**：补齐 `BlockAndTintGetter`、`IntBoundingBox`（`malilib 0.27.5`）、`MultiPlayerGameMode.interactAt/interact`、`ChunkPos.asLong`、`GuiTextFieldGeneric.setTextWrapper` 跨版本兼容，并新增 `PrinterMixinPlugin` 过滤仅适用于 `26.1+` 的 Mixin 防止启动异常。
 - **修复自动寻路 / 验证器在 MaLiLib 0.29.6+ 下的 `NoSuchMethodError` 崩溃**：`AutoWalkScanner` 与 `OptimizedSchematicVerifier` 改用兼容反射调用 `LayerRange.getAxis()`，彻底解决 MaLiLib 不同小版本间返回值类型从 `malilib.util.position.Direction$Axis` 变为原版 `Direction$Axis` 导致的崩溃。
 - **新增「特殊打印」分类页**：将流体、实体打印与特殊交互类开关从「打印」页拆分归类（配置键值完全向下兼容）。
 - **新增无轨矿车垫轨放置（`printRaillessMinecart`）**：当原理图中有矿车但无铁轨时，自动在支撑方块就位后铺设临时普通铁轨 -> 放齐矿车 -> 自动挖除并回收铁轨。

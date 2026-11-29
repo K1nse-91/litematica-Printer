@@ -167,12 +167,27 @@ public final class PrintPlacementExecutor {
             }
         }
         Vec3 hitPos = targetEntity.getBoundingBox().getCenter();
+        //#if MC >= 260100
         context.client.gameMode.interact(
                 context.client.player,
                 targetEntity,
                 new EntityHitResult(targetEntity, hitPos),
                 InteractionHand.MAIN_HAND
         );
+        //#else
+        //$$ if (!context.client.gameMode.interactAt(
+        //$$         context.client.player,
+        //$$         targetEntity,
+        //$$         new EntityHitResult(targetEntity, hitPos),
+        //$$         InteractionHand.MAIN_HAND
+        //$$ ).consumesAction()) {
+        //$$     context.client.gameMode.interact(
+        //$$             context.client.player,
+        //$$             targetEntity,
+        //$$             InteractionHand.MAIN_HAND
+        //$$     );
+        //$$ }
+        //#endif
         HudStatsManager.INSTANCE.recordStatus(HudStatsManager.Mode.PRINT, "运行中");
         HudStatsManager.INSTANCE.recordRateUnit(HudStatsManager.Mode.PRINT, 1);
         int cooldownTicks = action.getCooldownTicksOverride() >= 0

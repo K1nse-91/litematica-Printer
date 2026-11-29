@@ -4,7 +4,11 @@ import java.lang.reflect.Method;
 import fi.dy.masa.litematica.schematic.verifier.SchematicVerifier.BlockMismatch;
 import fi.dy.masa.litematica.schematic.verifier.SchematicVerifier.MismatchRenderPos;
 import fi.dy.masa.litematica.schematic.verifier.SchematicVerifier.MismatchType;
+//#if MC >= 260100
 import fi.dy.masa.malilib.util.position.IntBoundingBox;
+//#else
+//$$ import fi.dy.masa.malilib.util.IntBoundingBox;
+//#endif
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -38,10 +42,10 @@ public final class VerifierCompat {
         return mismatch.stateFound;
         //#endif
     }
-    // ---- IntBoundingBox：malilib 0.28 用 getMinX()，0.29+ 改为 record 的 minX() ----
+    // ---- IntBoundingBox：malilib 0.27.x(1.21.11) 与 0.29+ 为 record 的 minX()，0.28(26.1) 用 getMinX() ----
 
     public static int minX(IntBoundingBox box) {
-        //#if MC >= 260200
+        //#if MC >= 260200 || MC < 260100
         //$$ return box.minX();
         //#else
         return box.getMinX();
@@ -49,7 +53,7 @@ public final class VerifierCompat {
     }
 
     public static int minY(IntBoundingBox box) {
-        //#if MC >= 260200
+        //#if MC >= 260200 || MC < 260100
         //$$ return box.minY();
         //#else
         return box.getMinY();
@@ -57,7 +61,7 @@ public final class VerifierCompat {
     }
 
     public static int minZ(IntBoundingBox box) {
-        //#if MC >= 260200
+        //#if MC >= 260200 || MC < 260100
         //$$ return box.minZ();
         //#else
         return box.getMinZ();
@@ -65,7 +69,7 @@ public final class VerifierCompat {
     }
 
     public static int maxX(IntBoundingBox box) {
-        //#if MC >= 260200
+        //#if MC >= 260200 || MC < 260100
         //$$ return box.maxX();
         //#else
         return box.getMaxX();
@@ -73,7 +77,7 @@ public final class VerifierCompat {
     }
 
     public static int maxY(IntBoundingBox box) {
-        //#if MC >= 260200
+        //#if MC >= 260200 || MC < 260100
         //$$ return box.maxY();
         //#else
         return box.getMaxY();
@@ -81,7 +85,7 @@ public final class VerifierCompat {
     }
 
     public static int maxZ(IntBoundingBox box) {
-        //#if MC >= 260200
+        //#if MC >= 260200 || MC < 260100
         //$$ return box.maxZ();
         //#else
         return box.getMaxZ();

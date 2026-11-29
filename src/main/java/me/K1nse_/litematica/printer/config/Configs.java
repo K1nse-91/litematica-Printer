@@ -77,7 +77,9 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
         optionSet.addAll(Mine.OPTIONS);           // 挖掘
         optionSet.addAll(Fill.OPTIONS);           // 填充
         optionSet.addAll(Fluid.OPTIONS);          // 排流体
+        //#if MC >= 260100
         optionSet.addAll(Go.OPTIONS);             // 自动寻路
+        //#endif
         optionSet.addAll(Bedrock.OPTIONS);        // 破基岩
         OPTIONS = ImmutableList.copyOf(optionSet);
 
@@ -1036,6 +1038,7 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
         );
     }
 
+    //#if MC >= 260100
     // ---- 自动寻路（移植自 EMT，MC 26.1+ 生效）----
     public static class Go {
         // 打印扫描自动寻路：扫描到待处理目标时自动走过去
@@ -1316,6 +1319,7 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 GO_GHAST_WAYPOINT_TIMEOUT
         );
     }
+    //#endif
 
     public static class Hotkeys {
         // 打开设置菜单
@@ -1350,10 +1354,12 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
         public static final ConfigHotkey SYNC_INVENTORY = hotkey("syncInventory")
                 .build();
 
+        //#if MC >= 260100
         // 扫描自动寻路（移植自 EMT）：切换自动走向下一个待处理目标
         public static final ConfigHotkey SCAN_AUTOWALK_HOTKEY = hotkey("scanAutoWalkHotkey")
                 .keybindCallback((action, key) -> { Configs.toggleWithNotify(Configs.Go.PRINT_SCAN_AUTOWALK); return true; })
                 .build();
+        //#endif
 
         public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
                 // 1. 界面与 HUD
@@ -1374,7 +1380,9 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
 
                 // 4. 快捷功能键
                 SYNC_INVENTORY,               // 背包同步
+                //#if MC >= 260100
                 SCAN_AUTOWALK_HOTKEY,         // 扫描自动寻路
+                //#endif
                 Print.PRINT_ICE_FOR_WATER     // 冰替水热键
         );
     }
