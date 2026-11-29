@@ -85,5 +85,4 @@ TARGET_MC_VERSIONS=1.21.11 ./gradlew :1.21.11:build
 
 ## 致谢
 
-- [K1nse_/litematica-printer](https://github.com/K1nse_/litematica-printer) & [MoRanpcy/quickshulker](https://github.com/MoRanpcy/quickshulker)
-- 感谢所有提交反馈、测试与支持本项目的玩家！
+感谢所有提交反馈、测试与支持本项目的玩家！
