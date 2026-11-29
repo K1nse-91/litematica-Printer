@@ -260,8 +260,7 @@ public class ArmorStandPrintTask implements PrintTask {
                     .setItem(Items.ARMOR_STAND)
                     .setSides(Direction.DOWN)
                     .setRequiresSupport();
-            if (Configs.Print.PRINT_ARMOR_STAND_ROTATION.getBooleanValue()
-                    && !isPlayerInSameArmorStandSector(player.getYRot(), reqStand.getYRot())) {
+            if (!isPlayerInSameArmorStandSector(player.getYRot(), reqStand.getYRot())) {
                 // ArmorStandItem.useOn 按玩家视角 yaw 反向 180° 并按 45° 对齐生成朝向；保留俯仰角并立刻发包还原
                 float requiredPlayerYaw = Mth.wrapDegrees(reqStand.getYRot() + 180.0F);
                 action.setPlayerLook(requiredPlayerYaw, player.getXRot())

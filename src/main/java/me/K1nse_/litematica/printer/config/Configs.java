@@ -820,15 +820,9 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .defaultValue(false)
                 .build();
 
-        // 自动放置盔甲架：按原理图朝向放置，并自动穿戴对应的四件套防具
+        // 自动放置盔甲架：按原理图 45° 朝向放置（无感发包转向并立即还原），并自动穿戴对应的四件套防具
         public static final ConfigBoolean PRINT_ARMOR_STAND = bool("printArmorStand")
                 .defaultValue(false)
-                .build();
-
-        // 盔甲架朝向匹配：放置时发包对齐原理图 45° 朝向；严苛反作弊服若强制拉回视角可关闭此项
-        public static final ConfigBoolean PRINT_ARMOR_STAND_ROTATION = bool("printArmorStandRotation")
-                .defaultValue(true)
-                .setVisible(PRINT_ARMOR_STAND::getBooleanValue)
                 .build();
 
         // 自动去皮
@@ -926,7 +920,6 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 Print.PRINT_RAILLESS_MINECART,
                 Print.PRINT_ITEM_FRAME,
                 Print.PRINT_ARMOR_STAND,
-                Print.PRINT_ARMOR_STAND_ROTATION,
                 Print.SAFELY_OBSERVER,
                 Print.STRIP_LOGS,
                 Print.NOTE_BLOCK_TUNING,
