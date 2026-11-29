@@ -22,6 +22,7 @@
   "client": [
     "MixinClientPacketListener",
     "printer.litematica.gui.MixinLitematicaGuiMainMenu",
+    "printer.mods.MixinMiniHudServuxEntitiesHandler",
     "printer.malilib.MixinAbstractCraftingMenu",
     "printer.malilib.MixinGuiStringListEdit",
     "printer.malilib.MixinConfigButtonStringList",
@@ -40,7 +41,14 @@
     "printer.mc.MixinLocalPlayer",
     "printer.mc.MixinLocalPlayerGo",
     "printer.mc.MixinMultiPlayerGameMode",
-    "printer.tweakeroo.MixinInputHandler"
+    "printer.tweakeroo.MixinInputHandler",
+    "containerscan.ToolModeMixin",
+    "containerscan.ToolModeCycleMixin",
+    "containerscan.ToolHudMixin",
+    "containerscan.ToolKeyCallbacksMixin",
+    "containerscan.GuiItemRenderStateMixin",
+    "containerscan.GuiRendererMixin",
+    "containerscan.PictureInPictureRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

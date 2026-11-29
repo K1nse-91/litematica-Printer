@@ -11,9 +11,13 @@ import net.kyrptonaught.quickshulker.client.ClientUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.Optional;
 
 @SuppressWarnings({"DataFlowIssue", "SpellCheckingInspection"})
 public class ShulkerUtils {
@@ -49,21 +53,48 @@ public class ShulkerUtils {
         return false;
     }
 
-    /** 判断是否为 AxShulkers 服务器插件管理的潜影盒（内容在服务器数据库，客户端只有 UUID 标签）。 */
-    public static boolean isAxShulkersShulker(ItemStack stack) {
+    /** 提取 AxShulkers 潜影盒的唯一 UUID 标识，非 AxShulkers 物品返回 null。 */
+    public static @Nullable String getAxShulkersUuid(@Nullable ItemStack stack) {
         if (stack == null || stack.isEmpty()) {
-            return false;
+            return null;
         }
         //#if MC > 12101
         CustomData customData = stack.getComponents().get(DataComponents.CUSTOM_DATA);
-        if (customData != null) {
-            CompoundTag tag = customData.copyTag();
-            return tag != null && tag.contains("AxShulkers-UUID");
+        if (customData == null) {
+            return null;
         }
-        return false;
+        CompoundTag tag = customData.copyTag();
+        if (tag == null || !tag.contains("AxShulkers-UUID")) {
+            return null;
+        }
+        //#if MC >= 12105
+        Optional<String> str = tag.getString("AxShulkers-UUID");
+        if (str.isPresent() && !str.get().isEmpty()) {
+            return str.get();
+        }
+        Tag raw = tag.get("AxShulkers-UUID");
+        return raw == null ? null : raw.toString();
         //#else
-        //$$ return stack.getTag() != null && stack.getTag().contains("AxShulkers-UUID");
+        //$$ String str = tag.getString("AxShulkers-UUID");
+        //$$ if (str != null && !str.isEmpty()) {
+        //$$     return str;
+        //$$ }
+        //$$ Tag raw = tag.get("AxShulkers-UUID");
+        //$$ return raw == null ? null : raw.toString();
         //#endif
+        //#else
+        //$$ CompoundTag tag = stack.getTag();
+        //$$ if (tag == null || !tag.contains("AxShulkers-UUID")) {
+        //$$     return null;
+        //$$ }
+        //$$ String str = tag.getString("AxShulkers-UUID");
+        //$$ return (str != null && !str.isEmpty()) ? str : String.valueOf(tag.get("AxShulkers-UUID"));
+        //#endif
+    }
+
+    /** 判断是否为 AxShulkers 服务器插件管理的潜影盒（内容在服务器数据库，客户端只有 UUID 标签）。 */
+    public static boolean isAxShulkersShulker(ItemStack stack) {
+        return getAxShulkersUuid(stack) != null;
     }
 
     /** AxShulkers 潜影盒本地读不到内容 → 必须盲开（跳过预检，打开后检查容器内容）。 */

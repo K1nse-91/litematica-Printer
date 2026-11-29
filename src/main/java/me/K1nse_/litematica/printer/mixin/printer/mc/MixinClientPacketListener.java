@@ -44,6 +44,9 @@ public abstract class MixinClientPacketListener {
         PacketSoundConfirmationTracker.confirmServerBlockUpdate(packet.getPos(), packet.getBlockState());
         HudStatsManager.INSTANCE.confirmBlockUpdate(packet.getPos());
         BedrockController.onServerBlockUpdate(packet.getPos());
+        //#if MC >= 260100
+        me.K1nse_.litematica.printer.utils.servux.ServuxContainerSync.invalidate(packet.getPos());
+        //#endif
     }
 
     @Inject(method = "handleChunkBlocksUpdate", at = @At("RETURN"))
@@ -55,6 +58,9 @@ public abstract class MixinClientPacketListener {
             PacketSoundConfirmationTracker.confirmServerBlockUpdate(pos, state);
             HudStatsManager.INSTANCE.confirmBlockUpdate(pos);
             BedrockController.onServerBlockUpdate(pos);
+            //#if MC >= 260100
+            me.K1nse_.litematica.printer.utils.servux.ServuxContainerSync.invalidate(pos);
+            //#endif
         });
     }
 }

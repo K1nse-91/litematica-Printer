@@ -75,7 +75,11 @@ public class MixinLocalPlayer extends AbstractClientPlayer {
     }
 
     @Inject(method = "openTextEdit", at = @At("HEAD"), cancellable = true)
-    //#if MC > 11904
+    //#if MC >= 260300
+    //$$ public void openTextEdit(SignBlockEntity sign, net.minecraft.world.level.block.entity.SignTextSlot slot, CallbackInfo ci) {
+    //$$     openEditSignScreen(sign, slot == net.minecraft.world.level.block.entity.SignTextSlot.FRONT, ci);
+    //$$ }
+    //#elseif MC > 11904
     public void openTextEdit(SignBlockEntity sign, boolean front, CallbackInfo ci) {
         openEditSignScreen(sign, front, ci);
     }

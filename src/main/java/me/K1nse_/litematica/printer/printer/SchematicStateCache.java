@@ -243,16 +243,27 @@ public final class SchematicStateCache {
    }
 
    public boolean intersectsSchematic(BlockPos min, BlockPos max) {
+      return this.intersectsBounds(min.getX(), min.getY(), min.getZ(), max.getX(), max.getY(), max.getZ());
+   }
+
+   public boolean intersectsSection(int sectionX, int sectionY, int sectionZ) {
+      int minX = sectionX << 4;
+      int minY = sectionY << 4;
+      int minZ = sectionZ << 4;
+      return this.intersectsBounds(minX, minY, minZ, minX + 15, minY + 15, minZ + 15);
+   }
+
+   private boolean intersectsBounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
       this.ensureRegionIndex();
 
       for (int i = 0; i < this.regionIndex.size(); i++) {
          PrinterBox box = this.regionIndex.get(i).box;
-         if (box.minX <= max.getX()
-            && box.maxX >= min.getX()
-            && box.minY <= max.getY()
-            && box.maxY >= min.getY()
-            && box.minZ <= max.getZ()
-            && box.maxZ >= min.getZ()) {
+         if (box.minX <= maxX
+            && box.maxX >= minX
+            && box.minY <= maxY
+            && box.maxY >= minY
+            && box.minZ <= maxZ
+            && box.maxZ >= minZ) {
             return true;
          }
       }

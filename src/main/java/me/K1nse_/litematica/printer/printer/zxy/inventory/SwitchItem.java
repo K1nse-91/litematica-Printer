@@ -3,6 +3,7 @@ package me.K1nse_.litematica.printer.printer.zxy.inventory;
 import fi.dy.masa.malilib.util.InventoryUtils;
 import me.K1nse_.litematica.printer.I18n;
 import me.K1nse_.litematica.printer.utils.minecraft.MessageUtils;
+import me.K1nse_.litematica.printer.utils.mods.AxShulkersCache;
 import me.K1nse_.litematica.printer.utils.mods.ModLoadUtils;
 import me.K1nse_.litematica.printer.utils.mods.ShulkerUtils;
 import net.minecraft.client.Minecraft;
@@ -86,12 +87,24 @@ public class SwitchItem {
         } else MessageUtils.setOverlayMessage(I18n.INVENTORY_FULL.getName(), false);
     }
 
+    public static @org.jetbrains.annotations.Nullable String getActiveReturningUuid() {
+        if (reSwitchItem == null || client.player == null) {
+            return null;
+        }
+        ItemStatistics stats = itemStacks.get(reSwitchItem);
+        if (stats == null || stats.shulkerBoxSlot < 0 || stats.shulkerBoxSlot >= client.player.inventoryMenu.slots.size()) {
+            return null;
+        }
+        return ShulkerUtils.getAxShulkersUuid(client.player.inventoryMenu.slots.get(stats.shulkerBoxSlot).getItem());
+    }
+
     public static void reSwitchItem() {
         if (client.player == null || reSwitchItem == null) return;
         LocalPlayer player = client.player;
         AbstractContainerMenu sc = player.containerMenu;
         if (sc.equals(player.inventoryMenu)) return;
 
+        String returningUuid = getActiveReturningUuid();
         List<Integer> sameItem = new ArrayList<>();
         for (int i = 0; i < sc.slots.size(); i++) {
             Slot slot = sc.slots.get(i);
@@ -119,9 +132,13 @@ public class SwitchItem {
                         if (count <= 0) reInv = true;
                     }
                 }
+                if (returningUuid != null) {
+                    AxShulkersCache.recordMenu(returningUuid, sc);
+                }
                 removeItem(reSwitchItem);
                 reSwitchItem = null;
                 player.closeContainer();
+                AxShulkersCache.onMenuClosed(sc.containerId);
                 if (!reInv) {
                     MessageUtils.setOverlayMessage(I18n.INVENTORY_RESTORE_FAILED.getName(), false);
                 }

@@ -76,8 +76,14 @@ public final class PacketSoundConfirmationTracker {
         }
     }
 
+    public static void reset() {
+        PENDING_SOUNDS.clear();
+    }
+
     private static void prune(long currentTick) {
-        PENDING_SOUNDS.entrySet().removeIf(entry -> entry.getValue().expiresAtTick < currentTick);
+        PENDING_SOUNDS.entrySet().removeIf(entry ->
+                entry.getValue().expiresAtTick < currentTick
+                        || entry.getValue().expiresAtTick > currentTick + TIMEOUT_TICKS);
     }
 
     private record PendingSound(BlockState state, SoundType type, long expiresAtTick) {

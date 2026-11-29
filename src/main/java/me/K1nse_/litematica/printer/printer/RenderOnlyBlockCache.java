@@ -1,6 +1,9 @@
 package me.K1nse_.litematica.printer.printer;
 
 import fi.dy.masa.litematica.render.LitematicaRenderer;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ReferenceSet;
+import it.unimi.dsi.fastutil.objects.ReferenceSets;
 import me.K1nse_.litematica.printer.config.Configs;
 import me.K1nse_.litematica.printer.utils.minecraft.BlockUtils;
 import me.K1nse_.litematica.printer.utils.minecraft.IdentifierUtils;
@@ -11,9 +14,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * 只渲染指定方块（移植自 EMT）：开启后 litematica 投影只绘制名单内的方块，
@@ -22,7 +23,7 @@ import java.util.Set;
 public final class RenderOnlyBlockCache {
     private static volatile boolean enabled;
     private static volatile List<String> source = List.of();
-    private static volatile Set<Block> blocks = Set.of();
+    private static volatile ReferenceSet<Block> blocks = ReferenceSets.emptySet();
     private static volatile int changeCounter;
     private static int lastSeenCounter;
     private static volatile boolean initialized;
@@ -31,17 +32,22 @@ public final class RenderOnlyBlockCache {
     }
 
     public static boolean shouldRender(BlockState state) {
-        refresh();
+        if (!initialized) {
+            refresh();
+        }
         return !enabled || (state != null && blocks.contains(state.getBlock()));
     }
 
     public static boolean isEnabled() {
-        refresh();
+        if (!initialized) {
+            refresh();
+        }
         return enabled;
     }
 
     /** 名单/开关变化后重载 litematica 渲染器 */
     public static void tickPendingReload() {
+        refresh();
         if (changeCounter != lastSeenCounter) {
             lastSeenCounter = changeCounter;
             if (Minecraft.getInstance().level != null) {
@@ -50,17 +56,17 @@ public final class RenderOnlyBlockCache {
         }
     }
 
-    private static void refresh() {
+    private static synchronized void refresh() {
         boolean currentEnabled = Configs.Special.RENDER_ONLY_BLOCKS.getBooleanValue();
         List<String> currentSource = Configs.Special.RENDER_ONLY_BLOCK_LIST.getStrings();
-        if (currentEnabled != enabled || !currentSource.equals(source)) {
+        if (!initialized || currentEnabled != enabled || !currentSource.equals(source)) {
             apply(currentEnabled, currentSource);
         }
     }
 
     private static void apply(boolean currentEnabled, List<String> currentSource) {
         boolean first = !initialized;
-        Set<Block> snapshot = new HashSet<>();
+        ReferenceOpenHashSet<Block> snapshot = new ReferenceOpenHashSet<>();
         if (currentEnabled) {
             for (String line : currentSource) {
                 if (line == null || line.isBlank()) {
@@ -76,7 +82,7 @@ public final class RenderOnlyBlockCache {
             }
         }
         source = List.copyOf(currentSource);
-        blocks = Set.copyOf(snapshot);
+        blocks = snapshot.isEmpty() ? ReferenceSets.emptySet() : ReferenceSets.unmodifiable(snapshot);
         enabled = currentEnabled;
         initialized = true;
         if (!first) {

@@ -34,14 +34,16 @@ import fi.dy.masa.malilib.util.LayerRange;
 //#endif
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntIterator;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -53,10 +55,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import me.K1nse_.litematica.printer.Reference;
 import net.minecraft.client.Minecraft;
@@ -64,7 +67,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.BlockPos.MutableBlockPos;
-import net.minecraft.core.Direction.Axis;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -80,10 +82,16 @@ import org.jetbrains.annotations.Nullable;
 public class OptimizedSchematicVerifier extends SchematicVerifier implements VerifierDataView {
    private static final long SNAPSHOT_BUDGET_NS = 3000000L;
    private static final long RECHECK_BUDGET_NS = 1500000L;
-   private static final int JOB_QUEUE_CAPACITY = 32;
-   private static final int OVERFLOW_CAPACITY = 64;
+   private static final int WORKER_THREADS = Math.max(2, Math.min(6, Runtime.getRuntime().availableProcessors() / 2));
+   private static final int MAX_INFLIGHT_JOBS = Math.max(64, WORKER_THREADS * 16);
    private static final int NEAREST_OVERSAMPLE = 2;
    private static final BlockState AIR = Blocks.AIR.defaultBlockState();
+   private static final ExecutorService SCAN_POOL = Executors.newFixedThreadPool(WORKER_THREADS, r -> {
+      Thread t = new Thread(r, "litematica-printer-verifier");
+      t.setDaemon(true);
+      t.setPriority(Thread.NORM_PRIORITY - 1);
+      return t;
+   });
    private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
    private final List<OptimizedSchematicVerifier.Entry> entries = new ArrayList<>();
    private final Map<OptimizedSchematicVerifier.Entry, Integer> entryIndex = new HashMap<>();
@@ -91,9 +99,8 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
    private final IntOpenHashSet ignoredEntries = new IntOpenHashSet();
    private final HashSet<Pair<BlockState, BlockState>> ignoredPairs = new HashSet<>();
    private final int[] typeEffective = new int[MismatchType.values().length];
-   private final Long2ObjectOpenHashMap<OptimizedSchematicVerifier.ChunkData> byChunk = new Long2ObjectOpenHashMap();
-   private final Long2IntOpenHashMap mismatchByPos = new Long2IntOpenHashMap();
-   private final Object2IntOpenHashMap<BlockState> correctStateCounts = new Object2IntOpenHashMap();
+   private final Long2ObjectOpenHashMap<OptimizedSchematicVerifier.ChunkData> byChunk = new Long2ObjectOpenHashMap<>();
+   private final Object2IntOpenHashMap<BlockState> correctStateCounts = new Object2IntOpenHashMap<>();
    private int correctStatesCount;
    private int schematicBlocks;
    private int clientBlocks;
@@ -102,16 +109,14 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
    private volatile List<MismatchRenderPos> mismatchPositionsForRender = new ArrayList<>();
    private volatile List<BlockPos> mismatchBlockPositionsForRender = new ArrayList<>();
    private final List<BlockPos>[] closestByType = new List[MismatchType.values().length];
-   private final ArrayBlockingQueue<OptimizedSchematicVerifier.ChunkJob> jobQueue = new ArrayBlockingQueue<>(32);
-   private final ConcurrentLinkedQueue<OptimizedSchematicVerifier.ChunkJob> overflowJobs = new ConcurrentLinkedQueue<>();
    private final LongOpenHashSet pendingChunks = new LongOpenHashSet();
    private int totalChunks;
    private volatile boolean scanStarted;
    private volatile boolean scanActive;
    private volatile boolean scanDone;
    private volatile boolean allDispatched;
-   private volatile boolean workerRunning;
-   private volatile Thread scanWorker;
+   private final AtomicLong scanGeneration = new AtomicLong();
+   private final AtomicInteger inflightJobs = new AtomicInteger();
    private volatile long[] pendingSnapshot = new long[0];
    private volatile int renderMinY;
    private volatile int renderMaxY;
@@ -178,11 +183,12 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
       this.recomputeSchematicBoxes();
       this.recomputeRenderExtent();
       this.rebuildPendingSnapshot();
+      this.scanGeneration.incrementAndGet();
+      this.inflightJobs.set(0);
       this.scanDone = false;
       this.allDispatched = false;
       this.scanStarted = true;
       this.scanActive = true;
-      this.startWorker();
       this.updateRequiredChunksStringList();
       this.ownerHashId = hashId;
       VerifierRegistry.put(this.ownerHashId, this);
@@ -191,19 +197,17 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
    public void resume() {
       if (this.scanStarted && !this.finished) {
          this.scanActive = true;
-         if (this.scanWorker == null) {
-            this.startWorker();
-         }
       }
    }
 
    public void stopVerification() {
       this.scanActive = false;
-      this.stopWorker();
    }
 
    public void reset() {
-      this.stopWorker();
+      this.scanGeneration.incrementAndGet();
+      this.inflightJobs.set(0);
+      this.scanActive = false;
       VerifierRegistry.remove(this.ownerHashId);
       this.ownerHashId = null;
       super.reset();
@@ -216,12 +220,9 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
          this.ignoredEntries.clear();
          Arrays.fill(this.typeEffective, 0);
          this.byChunk.clear();
-         this.mismatchByPos.clear();
          this.correctStateCounts.clear();
          this.recheckQueue.clear();
          this.deferredRechecks.clear();
-         this.jobQueue.clear();
-         this.overflowJobs.clear();
          this.iconStatesSchematic.clear();
          this.iconStatesClient.clear();
          this.pendingChunks.clear();
@@ -347,22 +348,6 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
       }
 
       return false;
-   }
-
-   private void startWorker() {
-      this.scanWorker = new Thread(this::workerLoop, "litematica-printer-schematic-verifier");
-      this.scanWorker.setDaemon(true);
-      this.workerRunning = true;
-      this.scanWorker.start();
-   }
-
-   private void stopWorker() {
-      this.workerRunning = false;
-      Thread sw = this.scanWorker;
-      this.scanWorker = null;
-      if (sw != null) {
-         sw.interrupt();
-      }
    }
 
    public boolean isActive() {
@@ -512,36 +497,44 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
       this.entryCounts.addTo(idx, 1);
       this.typeEffective[type.ordinal()]++;
       long ck = chunkKey(x, z);
-      OptimizedSchematicVerifier.ChunkData cd = (OptimizedSchematicVerifier.ChunkData)this.byChunk
+      OptimizedSchematicVerifier.ChunkData cd = this.byChunk
          .computeIfAbsent(ck, k -> new OptimizedSchematicVerifier.ChunkData());
       int local = packLocal(x, y, z);
-      ((IntOpenHashSet)cd.byEntry.computeIfAbsent(idx, k -> new IntOpenHashSet())).add(local);
+      cd.byEntry.computeIfAbsent(idx, k -> new IntOpenHashSet()).add(local);
       cd.reverse.put(local, idx);
-      this.mismatchByPos.put(BlockPos.asLong(x, y, z), idx);
+   }
+
+   private int lookupMismatchIdx(int x, int y, int z) {
+      OptimizedSchematicVerifier.ChunkData cd = this.byChunk.get(chunkKey(x, z));
+      return cd == null ? 0 : cd.reverse.get(packLocal(x, y, z));
    }
 
    private int unrecord(long worldPacked) {
-      int idx = this.mismatchByPos.remove(worldPacked);
+      int x = BlockPos.getX(worldPacked);
+      int y = BlockPos.getY(worldPacked);
+      int z = BlockPos.getZ(worldPacked);
+      long ck = chunkKey(x, z);
+      OptimizedSchematicVerifier.ChunkData cd = this.byChunk.get(ck);
+      if (cd == null) {
+         return 0;
+      }
+
+      int local = packLocal(x, y, z);
+      int idx = cd.reverse.remove(local);
       if (idx == 0) {
          return 0;
       }
 
       OptimizedSchematicVerifier.Entry entry = this.entries.get(idx - 1);
-      int x = BlockPos.getX(worldPacked);
-      int y = BlockPos.getY(worldPacked);
-      int z = BlockPos.getZ(worldPacked);
-      OptimizedSchematicVerifier.ChunkData cd = (OptimizedSchematicVerifier.ChunkData)this.byChunk.get(chunkKey(x, z));
-      if (cd != null) {
-         int local = packLocal(x, y, z);
-         IntOpenHashSet set = (IntOpenHashSet)cd.byEntry.get(idx);
-         if (set != null) {
-            set.rem(local);
-            if (set.isEmpty()) {
-               cd.byEntry.remove(idx);
-            }
+      IntOpenHashSet set = cd.byEntry.get(idx);
+      if (set != null) {
+         set.remove(local);
+         if (set.isEmpty()) {
+            cd.byEntry.remove(idx);
          }
-
-         cd.reverse.remove(local);
+      }
+      if (cd.byEntry.isEmpty()) {
+         this.byChunk.remove(ck);
       }
 
       int had = this.entryCounts.get(idx);
@@ -632,7 +625,10 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
       }
 
       if (this.scanStarted && this.scanActive && !this.scanDone) {
-         this.dispatchSnapshots(System.nanoTime() + 3000000L);
+         this.dispatchSnapshots(System.nanoTime() + SNAPSHOT_BUDGET_NS);
+         if (this.allDispatched && this.inflightJobs.get() == 0) {
+            this.scanDone = true;
+         }
       }
 
       if (this.finished || this.scanDone) {
@@ -675,38 +671,49 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
    }
 
    private void dispatchSnapshots(long deadline) {
-      while (!this.overflowJobs.isEmpty() && this.jobQueue.offer(this.overflowJobs.peek())) {
-         this.overflowJobs.poll();
-      }
-
       LongIterator it = this.pendingChunks.iterator();
       boolean dispatched = false;
+      long generation = this.scanGeneration.get();
 
-      while (it.hasNext() && System.nanoTime() < deadline) {
+      while (it.hasNext() && System.nanoTime() < deadline && this.inflightJobs.get() < MAX_INFLIGHT_JOBS) {
          long chunkKey = it.nextLong();
          int ccx = chunkX(chunkKey);
          int ccz = chunkZ(chunkKey);
          if (this.neighborsLoaded(chunkKey) && this.worldSchematic != null && this.worldSchematic.getChunkSource().hasChunk(ccx, ccz)) {
             List<IntBoundingBox> boxes = new ArrayList<>();
-            UnmodifiableIterator free = this.schematicPlacement.getBoxesWithinChunk(ccx, ccz).values().iterator();
+            int minBoxY = Integer.MAX_VALUE;
+            int maxBoxY = Integer.MIN_VALUE;
+            UnmodifiableIterator boxIt = this.schematicPlacement.getBoxesWithinChunk(ccx, ccz).values().iterator();
 
-            while (free.hasNext()) {
-               IntBoundingBox box = (IntBoundingBox)free.next();
-               boxes.add(this.clipToRenderLayers(box));
+            while (boxIt.hasNext()) {
+               IntBoundingBox clipped = this.clipToRenderLayers((IntBoundingBox) boxIt.next());
+               if (VerifierCompat.minX(clipped) <= VerifierCompat.maxX(clipped)
+                  && VerifierCompat.minY(clipped) <= VerifierCompat.maxY(clipped)
+                  && VerifierCompat.minZ(clipped) <= VerifierCompat.maxZ(clipped)) {
+                  boxes.add(clipped);
+                  minBoxY = Math.min(minBoxY, VerifierCompat.minY(clipped));
+                  maxBoxY = Math.max(maxBoxY, VerifierCompat.maxY(clipped));
+               }
             }
 
-            int freex = this.jobQueue.remainingCapacity() + (64 - this.overflowJobs.size());
-            if (boxes.size() > freex) {
-               break;
-            }
-
-            OptimizedSchematicVerifier.SectionSnapshot clientSnap = copySections(this.worldClient.getChunk(ccx, ccz));
-            OptimizedSchematicVerifier.SectionSnapshot schematicSnap = copySections(this.worldSchematic.getChunk(ccx, ccz));
-
-            for (IntBoundingBox box : boxes) {
-               OptimizedSchematicVerifier.ChunkJob job = new OptimizedSchematicVerifier.ChunkJob(box, clientSnap, schematicSnap);
-               if (!this.jobQueue.offer(job)) {
-                  this.overflowJobs.add(job);
+            if (!boxes.isEmpty()) {
+               SectionSnapshot clientSnap = copySections(this.worldClient.getChunk(ccx, ccz), minBoxY, maxBoxY);
+               SectionSnapshot schematicSnap = copySections(this.worldSchematic.getChunk(ccx, ccz), minBoxY, maxBoxY);
+               ChunkJob job = new ChunkJob(chunkKey, boxes, clientSnap, schematicSnap);
+               this.inflightJobs.incrementAndGet();
+               try {
+                  SCAN_POOL.execute(() -> {
+                     try {
+                        this.verifyJob(job, generation);
+                     } catch (Throwable t) {
+                        Reference.LOGGER.error("Schematic verifier job failed", t);
+                     } finally {
+                        this.inflightJobs.decrementAndGet();
+                     }
+                  });
+               } catch (Throwable t) {
+                  this.inflightJobs.decrementAndGet();
+                  throw t;
                }
             }
 
@@ -742,100 +749,191 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
       return new IntBoundingBox(minX, minY, minZ, maxX, maxY, maxZ);
    }
 
-   private static OptimizedSchematicVerifier.SectionSnapshot copySections(ChunkAccess chunk) {
+   private static OptimizedSchematicVerifier.SectionSnapshot copySections(ChunkAccess chunk, int minBoxY, int maxBoxY) {
       LevelChunkSection[] src = chunk.getSections();
       LevelChunkSection[] out = new LevelChunkSection[src.length];
+      int minY = chunk.getMinY();
+      int startIdx = Math.max(0, (minBoxY - minY) >> 4);
+      int endIdx = Math.min(src.length - 1, (maxBoxY - minY) >> 4);
 
-      for (int i = 0; i < src.length; i++) {
+      for (int i = startIdx; i <= endIdx; i++) {
          LevelChunkSection section = src[i];
          out[i] = section != null && !section.hasOnlyAir() ? section.copy() : null;
       }
 
-      return new OptimizedSchematicVerifier.SectionSnapshot(out, chunk.getMinY());
+      return new OptimizedSchematicVerifier.SectionSnapshot(out, minY);
    }
 
-   private void workerLoop() {
-      while (this.workerRunning) {
-         OptimizedSchematicVerifier.ChunkJob job;
-         try {
-            job = this.jobQueue.poll(100L, TimeUnit.MILLISECONDS);
-         } catch (InterruptedException e) {
-            break;
-         }
-
-         if (job != null) {
-            try {
-               this.verifyJob(job);
-            } catch (Throwable t) {
-               Reference.LOGGER.error("Schematic verifier job failed", t);
-            }
-         } else {
-            if (!this.allDispatched || !this.overflowJobs.isEmpty()) {
-               continue;
-            }
-            break;
-         }
+   private void verifyJob(OptimizedSchematicVerifier.ChunkJob job, long generation) {
+      if (this.scanGeneration.get() != generation) {
+         return;
       }
 
-      if (this.workerRunning && Thread.currentThread() == this.scanWorker) {
-         if (this.allDispatched && this.overflowJobs.isEmpty()) {
-            this.scanDone = true;
-         }
+      int localSchematicBlocks = 0;
+      int localClientBlocks = 0;
+      int localCorrectStatesCount = 0;
+      Object2IntOpenHashMap<BlockState> localCorrectCounts = new Object2IntOpenHashMap<>();
+      ReferenceOpenHashSet<BlockState> localIconSchematic = new ReferenceOpenHashSet<>();
+      ReferenceOpenHashSet<BlockState> localIconClient = new ReferenceOpenHashSet<>();
+      Map<Entry, IntArrayList> localMismatches = new HashMap<>();
 
-         this.workerRunning = false;
-      }
-   }
+      BlockState lastCorrectState = null;
+      int lastCorrectRun = 0;
+      BlockState lastMismatchSch = null;
+      BlockState lastMismatchCli = null;
+      IntArrayList lastMismatchList = null;
 
-   private void verifyJob(OptimizedSchematicVerifier.ChunkJob job) {
-      IntBoundingBox box = job.box;
-      MutableBlockPos pos = new MutableBlockPos();
-      int y = VerifierCompat.minY(box);
+      for (IntBoundingBox box : job.boxes) {
+         int minX = VerifierCompat.minX(box);
+         int maxX = VerifierCompat.maxX(box);
+         int minY = VerifierCompat.minY(box);
+         int maxY = VerifierCompat.maxY(box);
+         int minZ = VerifierCompat.minZ(box);
+         int maxZ = VerifierCompat.maxZ(box);
+         int areaXZ = (maxX - minX + 1) * (maxZ - minZ + 1);
 
-      while (y <= VerifierCompat.maxY(box)) {
-         if (!this.workerRunning || Thread.currentThread() != this.scanWorker) {
-            return;
-         }
-
-         int bandEnd = Math.min(VerifierCompat.maxY(box), y | 15);
-         this.lock.writeLock().lock();
-
-         try {
-            if (!this.workerRunning || Thread.currentThread() != this.scanWorker) {
+         int y = minY;
+         while (y <= maxY) {
+            if (this.scanGeneration.get() != generation) {
                return;
             }
 
-            for (int yy = y; yy <= bandEnd; yy++) {
-               for (int z = VerifierCompat.minZ(box); z <= VerifierCompat.maxZ(box); z++) {
-                  for (int x = VerifierCompat.minX(box); x <= VerifierCompat.maxX(box); x++) {
-                     BlockState stateSchematic = stateAt(job.schematic, x, yy, z);
-                     BlockState stateClient = stateAt(job.client, x, yy, z);
-                     pos.set(x, yy, z);
-                     this.checkStates(pos, stateSchematic, stateClient);
-                     if (!stateSchematic.isAir()) {
-                        this.schematicBlocks++;
-                     }
+            int bandEnd = Math.min(maxY, y | 15);
+            LevelChunkSection schSec = job.schematic.sectionAt(y);
+            LevelChunkSection cliSec = job.client.sectionAt(y);
 
-                     if (!stateClient.isAir()) {
-                        this.clientBlocks++;
+            if (schSec == null && cliSec == null) {
+               int bandCells = (bandEnd - y + 1) * areaXZ;
+               localCorrectCounts.addTo(AIR, bandCells);
+               localIconSchematic.add(AIR);
+               localIconClient.add(AIR);
+            } else {
+               for (int yy = y; yy <= bandEnd; yy++) {
+                  int ly = yy & 15;
+                  for (int z = minZ; z <= maxZ; z++) {
+                     int lz = z & 15;
+                     for (int x = minX; x <= maxX; x++) {
+                        int lx = x & 15;
+                        BlockState stateSchematic = schSec == null ? AIR : schSec.getBlockState(lx, ly, lz);
+                        BlockState stateClient = cliSec == null ? AIR : cliSec.getBlockState(lx, ly, lz);
+
+                        boolean schAir = stateSchematic.isAir();
+                        boolean cliAir = stateClient.isAir();
+                        if (!schAir) {
+                           localSchematicBlocks++;
+                        }
+                        if (!cliAir) {
+                           localClientBlocks++;
+                        }
+
+                        localIconSchematic.add(stateSchematic);
+                        localIconClient.add(stateClient);
+
+                        if (stateClient == stateSchematic || (cliAir && schAir)) {
+                           if (stateClient == lastCorrectState) {
+                              lastCorrectRun++;
+                           } else {
+                              if (lastCorrectRun > 0) {
+                                 localCorrectCounts.addTo(lastCorrectState, lastCorrectRun);
+                              }
+                              lastCorrectState = stateClient;
+                              lastCorrectRun = 1;
+                           }
+                           if (!schAir) {
+                              localCorrectStatesCount++;
+                           }
+                        } else {
+                           int local = packLocal(x, yy, z);
+                           if (stateSchematic == lastMismatchSch && stateClient == lastMismatchCli) {
+                              if (lastMismatchList != null) {
+                                 lastMismatchList.add(local);
+                              }
+                           } else {
+                              lastMismatchSch = stateSchematic;
+                              lastMismatchCli = stateClient;
+                              MismatchType type = this.classify(stateSchematic, stateClient);
+                              if (type != null) {
+                                 Entry key = new Entry(type, Pair.of(stateSchematic, stateClient));
+                                 lastMismatchList = localMismatches.computeIfAbsent(key, k -> new IntArrayList());
+                                 lastMismatchList.add(local);
+                              } else {
+                                 lastMismatchList = null;
+                              }
+                           }
+                        }
                      }
                   }
                }
             }
-         } finally {
-            this.lock.writeLock().unlock();
+
+            y = bandEnd + 1;
+         }
+      }
+
+      if (lastCorrectRun > 0) {
+         localCorrectCounts.addTo(lastCorrectState, lastCorrectRun);
+      }
+
+      this.iconStatesSchematic.addAll(localIconSchematic);
+      this.iconStatesClient.addAll(localIconClient);
+
+      this.lock.writeLock().lock();
+      try {
+         if (this.scanGeneration.get() != generation) {
+            return;
          }
 
-         y = bandEnd + 1;
-      }
-   }
+         this.schematicBlocks += localSchematicBlocks;
+         this.clientBlocks += localClientBlocks;
+         this.correctStatesCount += localCorrectStatesCount;
 
-   private static BlockState stateAt(OptimizedSchematicVerifier.SectionSnapshot snapshot, int x, int y, int z) {
-      int idx = y - snapshot.minY >> 4;
-      if (idx >= 0 && idx < snapshot.sections.length) {
-         LevelChunkSection section = snapshot.sections[idx];
-         return section == null ? AIR : section.getBlockState(x & 15, y & 15, z & 15);
-      } else {
-         return AIR;
+         ObjectIterator<Object2IntMap.Entry<BlockState>> correctIt = localCorrectCounts.object2IntEntrySet().fastIterator();
+         while (correctIt.hasNext()) {
+            Object2IntMap.Entry<BlockState> ce = correctIt.next();
+            this.correctStateCounts.addTo(ce.getKey(), ce.getIntValue());
+         }
+
+         if (!localMismatches.isEmpty()) {
+            OptimizedSchematicVerifier.ChunkData cd = this.byChunk
+               .computeIfAbsent(job.chunkKey, k -> new OptimizedSchematicVerifier.ChunkData());
+
+            for (Map.Entry<Entry, IntArrayList> mEntry : localMismatches.entrySet()) {
+               Entry key = mEntry.getKey();
+               if (this.ignoredPairs.contains(key.pair)) {
+                  continue;
+               }
+               IntArrayList locals = mEntry.getValue();
+               int count = locals.size();
+               if (count == 0) {
+                  continue;
+               }
+
+               Integer boxed = this.entryIndex.get(key);
+               int idx;
+               if (boxed == null) {
+                  this.entries.add(key);
+                  idx = this.entries.size();
+                  this.entryIndex.put(key, idx);
+                  this.entryCounts.put(idx, 0);
+               } else {
+                  idx = boxed;
+               }
+
+               this.entryCounts.addTo(idx, count);
+               if (!this.ignoredEntries.contains(idx)) {
+                  this.typeEffective[key.type.ordinal()] += count;
+               }
+
+               IntOpenHashSet entrySet = cd.byEntry.computeIfAbsent(idx, k -> new IntOpenHashSet(count));
+               for (int i = 0; i < count; i++) {
+                  int local = locals.getInt(i);
+                  entrySet.add(local);
+                  cd.reverse.put(local, idx);
+               }
+            }
+         }
+      } finally {
+         this.lock.writeLock().unlock();
       }
    }
 
@@ -917,6 +1015,7 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
 
    private boolean drainRechecks(LongOpenHashSet queue, ClientLevel client, WorldSchematic schematic, long deadline, boolean deferred) {
       boolean any = false;
+      MutableBlockPos pos = new MutableBlockPos();
       LongIterator it = queue.iterator();
 
       while (it.hasNext() && System.nanoTime() < deadline) {
@@ -927,8 +1026,9 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
          if (!this.inSchematicBoxes(x, y, z)) {
             it.remove();
          } else if (client.hasChunk(x >> 4, z >> 4) && schematic.hasChunk(x >> 4, z >> 4)) {
-            BlockState stateSchematic = schematic.getBlockState(new BlockPos(x, y, z));
-            BlockState stateFound = client.getBlockState(new BlockPos(x, y, z));
+            pos.set(x, y, z);
+            BlockState stateSchematic = schematic.getBlockState(pos);
+            BlockState stateFound = client.getBlockState(pos);
             this.lock.writeLock().lock();
 
             try {
@@ -937,8 +1037,6 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
                   this.clientBlocks++;
                }
 
-               MutableBlockPos pos = new MutableBlockPos();
-               pos.set(x, y, z);
                this.checkStates(pos, stateSchematic, stateFound);
             } finally {
                this.lock.writeLock().unlock();
@@ -1101,7 +1199,7 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
       this.lock.readLock().lock();
 
       try {
-         int idx = this.mismatchByPos.get(pos.asLong());
+         int idx = this.lookupMismatchIdx(pos.getX(), pos.getY(), pos.getZ());
          if (idx != 0 && !this.ignoredEntries.contains(idx)) {
             OptimizedSchematicVerifier.Entry entry = this.entries.get(idx - 1);
             return new BlockMismatch(entry.type, (BlockState)entry.pair.getLeft(), (BlockState)entry.pair.getRight(), 1);
@@ -1117,7 +1215,7 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
       this.lock.readLock().lock();
 
       try {
-         int actual = this.mismatchByPos.get(pos.asLong());
+         int actual = this.lookupMismatchIdx(pos.getX(), pos.getY(), pos.getZ());
          if (found != required && (!found.isAir() || !required.isAir())) {
             Pair<BlockState, BlockState> pair = Pair.of(required, found);
             if (this.ignoredPairs.contains(pair)) {
@@ -1423,7 +1521,7 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
       final Int2IntOpenHashMap reverse = new Int2IntOpenHashMap();
    }
 
-   private record ChunkJob(IntBoundingBox box, OptimizedSchematicVerifier.SectionSnapshot client, OptimizedSchematicVerifier.SectionSnapshot schematic) {
+   private record ChunkJob(long chunkKey, List<IntBoundingBox> boxes, OptimizedSchematicVerifier.SectionSnapshot client, OptimizedSchematicVerifier.SectionSnapshot schematic) {
    }
 
    private static final class Entry {
@@ -1472,5 +1570,10 @@ public class OptimizedSchematicVerifier extends SchematicVerifier implements Ver
    }
 
    private record SectionSnapshot(@Nullable LevelChunkSection[] sections, int minY) {
+      @Nullable
+      LevelChunkSection sectionAt(int y) {
+         int idx = (y - this.minY) >> 4;
+         return idx >= 0 && idx < this.sections.length ? this.sections[idx] : null;
+      }
    }
 }

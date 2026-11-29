@@ -38,6 +38,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -46,6 +47,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.jetbrains.annotations.Nullable;
+
+//#if MC >= 260100
+import me.K1nse_.litematica.printer.utils.servux.ServuxContainerSync;
+//#endif
 
 //#if MC >= 12102
 import net.minecraft.world.inventory.ContainerInput;
@@ -75,6 +81,9 @@ public class ZxyUtils {
     static Map<ItemStack, Integer> playerItemsCount = new HashMap<>();
     /** 打开界面后延迟一次 tick 再读容器内容 */
     static int syncCloseScreen = 0;
+    /** 等待 Servux 容器预读响应的最大 tick 数 */
+    static int servuxWaitTicks = 0;
+    private static final int MAX_SERVUX_WAIT_TICKS = 10;
 
     private ZxyUtils() {
     }
@@ -127,6 +136,10 @@ public class ZxyUtils {
                     return;
                 }
                 highlightPosList.addAll(syncPosList);
+                servuxWaitTicks = 0;
+                //#if MC >= 260100
+                prefetchServuxTargets(syncPosList);
+                //#endif
                 syncCloseScreen++;
                 num = 1;
             }
@@ -207,6 +220,14 @@ public class ZxyUtils {
                 if (client.player == null) {
                     return;
                 }
+                //#if MC >= 260100
+                if (pruneSyncedContainersViaServux()) {
+                    servuxWaitTicks = 0;
+                    num = 0;
+                    MessageUtils.setOverlayMessage(I18n.INVENTORY_SYNC_COMPLETE.getName());
+                    break;
+                }
+                //#endif
                 playerItemsCount = new HashMap<>();
                 MessageUtils.setOverlayMessage(I18n.INVENTORY_SYNC_REMAINING.getName(syncPosList.size()));
                 if (!client.player.containerMenu.equals(client.player.inventoryMenu)) {
@@ -226,7 +247,14 @@ public class ZxyUtils {
                 Iterator<BlockPos> iterator = syncPosList.iterator();
                 while (iterator.hasNext()) {
                     BlockPos pos = iterator.next();
+                    //#if MC >= 260100
+                    if (shouldWaitServuxBeforeOpening(pos)) {
+                        syncPosList.addAll(retryPositions);
+                        return;
+                    }
+                    //#endif
                     if (openInv(pos, true)) {
+                        servuxWaitTicks = 0;
                         syncFailCount.remove(pos);
                         syncCloseScreen++;
                         blockPos = pos;
@@ -346,6 +374,9 @@ public class ZxyUtils {
                     }
                 }
                 if (blockPos != null) {
+                    //#if MC >= 260100
+                    invalidateContainerAndPartner(blockPos);
+                    //#endif
                     if (times == 0) {
                         syncPosList.remove(blockPos);
                         highlightPosList.remove(blockPos);
@@ -510,7 +541,172 @@ public class ZxyUtils {
         return blocks;
     }
 
+    public static void resetRuntime() {
+        syncPosList.clear();
+        targetBlockInv = null;
+        targetDisabledSlots = null;
+        syncDeferred = false;
+        num = 0;
+        servuxWaitTicks = 0;
+        blockPos = null;
+        syncFailCount.clear();
+        syncFailNumTime = 0;
+        syncCloseScreen = 0;
+        targetItemsCount.clear();
+        playerItemsCount.clear();
+        if (highlightPosList != null) {
+            highlightPosList.clear();
+        }
+        HighlightBlockRenderer.clear(syncInventoryId);
+    }
+
     public static void exitGameReSet() {
+        resetRuntime();
         SwitchItem.reSet();
     }
+
+    //#if MC >= 260100
+    private static void prefetchServuxTargets(Collection<BlockPos> positions) {
+        if (positions == null || positions.isEmpty() || ServuxContainerSync.isUnavailableForCurrentSession()) {
+            return;
+        }
+        int scheduled = 0;
+        for (BlockPos pos : positions) {
+            if (scheduled >= 24) {
+                break;
+            }
+            if (ServuxContainerSync.getCachedSnapshot(pos) == null) {
+                ServuxContainerSync.requestContainerData(pos);
+                scheduled++;
+            }
+            BlockPos partner = resolveDoubleChestPartner(pos);
+            if (partner != null && ServuxContainerSync.getCachedSnapshot(partner) == null) {
+                ServuxContainerSync.requestContainerData(partner);
+                scheduled++;
+            }
+        }
+    }
+
+    private static boolean pruneSyncedContainersViaServux() {
+        if (targetBlockInv == null || syncPosList.isEmpty()) {
+            return false;
+        }
+        prefetchServuxTargets(syncPosList);
+        Iterator<BlockPos> it = syncPosList.iterator();
+        while (it.hasNext()) {
+            BlockPos pos = it.next();
+            Boolean matched = matchesTargetViaServux(pos);
+            if (Boolean.TRUE.equals(matched)) {
+                it.remove();
+                highlightPosList.remove(pos);
+                syncFailCount.remove(pos);
+            }
+        }
+        return syncPosList.isEmpty();
+    }
+
+    private static boolean shouldWaitServuxBeforeOpening(BlockPos pos) {
+        if (ServuxContainerSync.isUnavailableForCurrentSession()
+                || client.player == null
+                || !me.K1nse_.litematica.printer.utils.ConfigUtils.canInteracted(pos)) {
+            servuxWaitTicks = 0;
+            return false;
+        }
+        Boolean matched = matchesTargetViaServux(pos);
+        if (matched != null) {
+            servuxWaitTicks = 0;
+            return false;
+        }
+        boolean pending = ServuxContainerSync.isPending(pos);
+        BlockPos partner = resolveDoubleChestPartner(pos);
+        if (!pending && partner != null) {
+            pending = ServuxContainerSync.isPending(partner);
+        }
+        if (pending && servuxWaitTicks < MAX_SERVUX_WAIT_TICKS) {
+            servuxWaitTicks++;
+            return true;
+        }
+        servuxWaitTicks = 0;
+        return false;
+    }
+
+    private static @Nullable Boolean matchesTargetViaServux(BlockPos pos) {
+        if (targetBlockInv == null) {
+            return null;
+        }
+        ServuxContainerSync.ContainerSnapshot primary = ServuxContainerSync.getCachedSnapshot(pos);
+        if (primary == null) {
+            return null;
+        }
+        if (primary.lootTable()) {
+            return Boolean.FALSE;
+        }
+        BlockPos partner = resolveDoubleChestPartner(pos);
+        List<ItemStack> actualSlots;
+        if (partner != null) {
+            ServuxContainerSync.ContainerSnapshot secondary = ServuxContainerSync.getCachedSnapshot(partner);
+            if (secondary == null) {
+                return null;
+            }
+            if (secondary.lootTable()) {
+                return Boolean.FALSE;
+            }
+            actualSlots = new ArrayList<>(primary.slots().size() + secondary.slots().size());
+            actualSlots.addAll(primary.slots());
+            actualSlots.addAll(secondary.slots());
+        } else {
+            actualSlots = primary.slots();
+        }
+        if (actualSlots.size() < targetBlockInv.size()) {
+            return Boolean.FALSE;
+        }
+        if (targetDisabledSlots != null) {
+            if (primary.disabledSlots() == null || !Arrays.equals(primary.disabledSlots(), targetDisabledSlots)) {
+                return Boolean.FALSE;
+            }
+        }
+        for (int i = 0; i < targetBlockInv.size(); i++) {
+            if (!slotsEqual(actualSlots.get(i), targetBlockInv.get(i))) {
+                return Boolean.FALSE;
+            }
+        }
+        return Boolean.TRUE;
+    }
+
+    private static void invalidateContainerAndPartner(BlockPos pos) {
+        ServuxContainerSync.invalidate(pos);
+        BlockPos partner = resolveDoubleChestPartner(pos);
+        if (partner != null) {
+            ServuxContainerSync.invalidate(partner);
+        }
+    }
+
+    private static @Nullable BlockPos resolveDoubleChestPartner(BlockPos pos) {
+        if (client.level == null) {
+            return null;
+        }
+        BlockState state = client.level.getBlockState(pos);
+        if (!(state.getBlock() instanceof ChestBlock) || state.getValue(ChestBlock.TYPE) != ChestType.RIGHT) {
+            return null;
+        }
+        BlockPos partner = pos.relative(ChestBlock.getConnectedDirection(state));
+        BlockState partnerState = client.level.getBlockState(partner);
+        if (partnerState.is(state.getBlock())
+                && partnerState.getValue(ChestBlock.TYPE) == ChestType.LEFT
+                && partnerState.getValue(ChestBlock.FACING) == state.getValue(ChestBlock.FACING)) {
+            return partner;
+        }
+        return null;
+    }
+
+    private static boolean slotsEqual(ItemStack a, ItemStack b) {
+        if (a.isEmpty() && b.isEmpty()) {
+            return true;
+        }
+        if (a.isEmpty() || b.isEmpty()) {
+            return false;
+        }
+        return a.getCount() == b.getCount() && ItemStack.isSameItemSameComponents(a, b);
+    }
+    //#endif
 }

@@ -19,6 +19,7 @@ public final class DirtyRegionTracker {
     private static final long XZ_MASK = (1L << XZ_BITS) - 1L;
     private static final long Y_MASK = (1L << Y_BITS) - 1L;
 
+    private static final int MAX_DIRTY_REGIONS = 4096;
     private final Long2LongOpenHashMap dirtyRegions = new Long2LongOpenHashMap();
     private long version;
 
@@ -52,6 +53,10 @@ public final class DirtyRegionTracker {
             this.markDirtyRegion(sectionX, sectionY, sectionZ - 1);
         } else if (localZ == 15) {
             this.markDirtyRegion(sectionX, sectionY, sectionZ + 1);
+        }
+        if (this.dirtyRegions.size() > MAX_DIRTY_REGIONS) {
+            long minKeepVersion = this.version - (MAX_DIRTY_REGIONS / 2L);
+            this.dirtyRegions.long2LongEntrySet().removeIf(entry -> entry.getLongValue() <= minKeepVersion);
         }
     }
 

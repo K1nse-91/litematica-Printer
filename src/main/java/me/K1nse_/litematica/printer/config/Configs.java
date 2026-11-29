@@ -248,6 +248,7 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
 
         // 通用配置项列表（按功能分类排序）
         public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
+                // 1. 工作开关与模式
                 WORK_SWITCH,
                 WORK_MODE,
                 WORK_MODE_TYPE,
@@ -255,27 +256,34 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 MINE,
                 FILL,
                 FLUID,
+                Hotkeys.BEDROCK,
+
+                // 2. 扫描范围与遍历顺序
                 WORK_RANGE,
-                SCAN_TIME_BUDGET_MS,
-                LAZY_ENTER_TICKS,
-                RENDER_HUD,
-                RENDER_HUD_X,
-                RENDER_HUD_Y,
-                RENDER_HUD_SCALE,
-                LAG_CHECK,
-                LAG_CHECK_MAX,
-                CHECK_PLAYER_INTERACTION_RANGE,
                 ITERATOR_SHAPE,
+                CHECK_PLAYER_INTERACTION_RANGE,
                 ITERATION_ORDER,
                 X_REVERSE,
                 Y_REVERSE,
                 Z_REVERSE,
                 MOVE_ADAPTIVE_ITERATION,
                 MOTION_AHEAD,
+
+                // 3. 调度、防卡顿与自动化
+                SCAN_TIME_BUDGET_MS,
+                LAZY_ENTER_TICKS,
+                LAG_CHECK,
+                LAG_CHECK_MAX,
                 VERIFIER_OPTIMIZED,
-                AUTO_DISABLE_PRINTER,
                 AUTO_ENABLE_PRINTER,
-                UPDATE_CHECK
+                AUTO_DISABLE_PRINTER,
+                UPDATE_CHECK,
+
+                // 4. 工作状态 HUD
+                RENDER_HUD,
+                RENDER_HUD_X,
+                RENDER_HUD_Y,
+                RENDER_HUD_SCALE
         );
     }
 
@@ -330,16 +338,36 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .range(0, 512)
                 .build();
 
+        //#if MC >= 260100
+        // 投影容器扫描（选区自动读取 + 3D 浮窗 + 中键清单）
+        public static final ConfigBoolean CONTAINER_SCAN = bool("containerScan")
+                .defaultValue(false)
+                .build();
+        //#endif
+
         public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
-                UNLOCK_BEACON_EFFECTS,
-                TWEAKEROO_ANGEL_BLOCK_MAY_BUILD,
-                RENDER_ONLY_BLOCKS,
-                RENDER_ONLY_BLOCK_LIST,
+                // 1. 潜影盒与库存补货
+                Placement.QUICK_SHULKER,
+                Placement.QUICK_SHULKER_MODE,
+                Placement.QUICK_SHULKER_COOLDOWN,
+                Placement.HAND_RESTOCK_SHULKER_COMPAT,
+                Placement.STORE_ORDERLY,
+
+                // 2. 容器同步与选区扫描
+                //#if MC >= 260100
+                CONTAINER_SCAN,
+                //#endif
                 SYNC_INVENTORY_CHECK,
                 SYNC_INVENTORY_CRAFTER,
                 SYNC_PACKET_LIMIT,
                 SYNC_INVENTORY_COLOR,
-                SYNC_HIGHLIGHT_RENDER_DISTANCE
+                SYNC_HIGHLIGHT_RENDER_DISTANCE,
+
+                // 3. 兼容规则与渲染过滤
+                UNLOCK_BEACON_EFFECTS,
+                TWEAKEROO_ANGEL_BLOCK_MAY_BUILD,
+                RENDER_ONLY_BLOCKS,
+                RENDER_ONLY_BLOCK_LIST
         );
     }
 
@@ -413,18 +441,16 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .build();
 
         public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
+                // 1. 放置节奏与延时自适应
                 PLACE_INTERVAL,
                 PLACE_BLOCKS_PER_TICK,
                 PLACE_COOLDOWN,
-                PLACE_DEFAULT_DIRECTION,
                 RTT_ADAPTIVE_INTERVAL,
                 RTT_SAFETY_PERCENT,
-                FALLING_CHECK,
-                STORE_ORDERLY,
-                QUICK_SHULKER,
-                HAND_RESTOCK_SHULKER_COMPAT,
-                QUICK_SHULKER_MODE,
-                QUICK_SHULKER_COOLDOWN
+
+                // 2. 放置行为
+                PLACE_DEFAULT_DIRECTION,
+                FALLING_CHECK
         );
     }
 
@@ -537,22 +563,28 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .build();
 
         public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
+                // 1. 破坏参数与工具
                 BREAK_CHECK_HARDNESS,
                 BREAK_AUTO_TOOL,
                 BREAK_USE_DELAYED_DESTROY,
                 BREAK_COOLDOWN,
                 BREAK_PROGRESS_THRESHOLD,
+
+                // 2. 发包、秒破与并发
                 BREAK_USE_PACKET,
                 BREAK_SOUND,
                 BREAK_INSTANT_MINE,
                 BREAK_INSTANT_MINE_LIST,
                 BREAK_PARALLEL,
+
+                // 3. 安全避让
+                BREAK_NON_BLOCKING,
+                BREAK_AVOID_SUPPORT,
                 BREAK_AVOID_FLUID,
                 BREAK_FLUID_LIST,
                 BREAK_FLUID_STRATEGY,
-                BREAK_AVOID_SUPPORT,
-                BREAK_NON_BLOCKING,
-                // 限制器
+
+                // 4. 打印自动破坏过滤
                 BREAK_LIMITER,
                 BREAK_LIMIT,
                 BREAK_WHITELIST,
@@ -804,27 +836,33 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .build();
 
         public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
+                // 1. 基础放置与协议
                 PRINT_SELECTION_TYPE,
                 EASY_PLACE_PROTOCOL,
                 PLACE_IN_AIR,
                 PRINT_USE_PACKET,
                 PRINT_SOUND,
-                RESERVE_ITEMS,
-                RESERVE_ITEM_COUNT,
-                ITEM_SWITCH_INTERVAL,
-                PLACE_SAME_ITEM_FIRST,
-                SKIP_SHULKER,
-                ONLY_EMPTY_SHULKER,
-                SHULKER_AFTER_ORDINARY,
-                BREAK_WRONG_STATE_BLOCK,
-                FILL_CAULDRON,
+                PRINT_FORCED_SNEAK,
+
+                // 2. 目标与视角排序
                 FAST_DIRECTIONAL_PLACEMENT,
                 PRINT_SORT_TARGETS,
                 PRINT_SORT_SIDES,
-                REPAIR_RAIL_SHAPE,
-                PRINT_FORCED_SNEAK,
+
+                // 3. 材料与潜影盒策略
+                PLACE_SAME_ITEM_FIRST,
+                ITEM_SWITCH_INTERVAL,
+                RESERVE_ITEMS,
+                RESERVE_ITEM_COUNT,
+                SKIP_SHULKER,
+                ONLY_EMPTY_SHULKER,
+                SHULKER_AFTER_ORDINARY,
+
+                // 4. 自动清理、替换与过滤
                 BREAK_WRONG_BLOCK,
+                BREAK_WRONG_STATE_BLOCK,
                 BREAK_EXTRA_BLOCK,
+                REPAIR_RAIL_SHAPE,
                 PRINT_SKIP,
                 PRINT_SKIP_LIST,
                 PRINT_SCAN_WHITELIST,
@@ -832,6 +870,8 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 PRINT_REPLACE,
                 REPLACEABLE_LIST,
                 SKIP_WATERLOGGED_BLOCK,
+
+                // 5. 特殊方块与交互
                 PRINT_ICE_FOR_WATER,
                 SAFELY_OBSERVER,
                 STRIP_LOGS,
@@ -839,10 +879,11 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 REPLACE_CORAL,
                 SUBSTITUTE_PLACEMENT,
                 SUBSTITUTE_LIST,
+                FILL_CAULDRON,
                 FILL_COMPOSTER,
                 FILL_COMPOSTER_WHITELIST,
-                BONEMEAL_CROPS
-                , BONEMEAL_CROPS_CLICKS
+                BONEMEAL_CROPS,
+                BONEMEAL_CROPS_CLICKS
         );
     }
 
@@ -1177,6 +1218,7 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .build();
 
         public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
+                // 1. 自动寻路总控
                 PRINT_SCAN_AUTOWALK,
                 GHAST_PATHFIND,
                 PATH_NEAREST_TARGET,
@@ -1185,14 +1227,37 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 PATH_TARGET_CANDIDATE_LIMIT,
                 WALK_SCAN_WHITELIST,
                 WALK_SCAN_WHITELIST_LIST,
+
+                // 2. 扫描区块顺序
                 PRINT_SCAN_SECTION_ORDER,
                 PRINT_SCAN_X_REVERSE,
                 PRINT_SCAN_Y_REVERSE,
                 PRINT_SCAN_Z_REVERSE,
+
+                // 3. 寻路控制与偏离限制
                 GO_TIME_LIMIT,
                 GO_MAX_FALL,
                 GO_COST_LIMIT_FACTOR,
                 GO_HEURISTIC_WEIGHT,
+                GO_MAX_SPEED,
+                GO_FORCE_SPRINT,
+                GO_TAKEOVER_VIEW,
+                GO_VIEW_OFFSET,
+                GO_DEVIATION_STOP,
+                GO_DEVIATION_DISTANCE,
+                GO_WAYPOINT_TIMEOUT,
+
+                // 4. 步行移动代价
+                GO_WALK_COST,
+                GO_WALK_DIAGONAL_COST,
+                GO_SPRINT_COST,
+                GO_JUMP_UP_COST,
+                GO_WATER_COST,
+                GO_LADDER_COST,
+                GO_LADDER_EXIT_COST,
+                GO_PARKOUR_COST,
+
+                // 5. 快乐恶魂飞行代价
                 GO_GHAST_COST_ORTHO,
                 GO_GHAST_COST_DIAG2,
                 GO_GHAST_COST_DIAG3,
@@ -1200,23 +1265,8 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 GO_GHAST_DESCEND_MULT,
                 GO_GHAST_WALL_PENALTY,
                 GO_GHAST_VERT_LATE_WEIGHT,
-                GO_GHAST_WAYPOINT_TIMEOUT,
                 GO_GHAST_TURN_PENALTY,
-                GO_WALK_COST,
-                GO_WALK_DIAGONAL_COST,
-                GO_JUMP_UP_COST,
-                GO_WATER_COST,
-                GO_LADDER_COST,
-                GO_LADDER_EXIT_COST,
-                GO_PARKOUR_COST,
-                GO_SPRINT_COST,
-                GO_MAX_SPEED,
-                GO_FORCE_SPRINT,
-                GO_TAKEOVER_VIEW,
-                GO_VIEW_OFFSET,
-                GO_DEVIATION_STOP,
-                GO_DEVIATION_DISTANCE,
-                GO_WAYPOINT_TIMEOUT
+                GO_GHAST_WAYPOINT_TIMEOUT
         );
     }
 
@@ -1259,20 +1309,26 @@ public class Configs extends ConfigBuilders implements IConfigHandler {
                 .build();
 
         public static final ImmutableList<IConfigBase> OPTIONS = ImmutableList.of(
+                // 1. 界面与 HUD
                 OPEN_SCREEN,                  // 打开设置菜单
+                HUD_DRAG,                     // 拖动HUD位置
+
+                // 2. 全局开关与模式切换
                 Core.WORK_SWITCH,
                 CLOSE_ALL_MODE,               // 关闭全部模式
                 SWITCH_PRINTER_MODE,          // 切换模式
-                HUD_DRAG,                     // 拖动HUD位置
+
+                // 3. 多模式独立开关
+                Core.PRINT,
+                Core.MINE,                    // 挖掘
+                Core.FILL,                    // 填充
+                Core.FLUID,                   // 排流体
+                BEDROCK,                      // 破基岩
+
+                // 4. 快捷功能键
                 SYNC_INVENTORY,               // 背包同步
                 SCAN_AUTOWALK_HOTKEY,         // 扫描自动寻路
-
-                // 多模
-                Core.PRINT,
-                Core.MINE,                // 挖掘
-                Core.FILL,                    // 填充
-                Core.FLUID,                  // 排流体
-                BEDROCK                       // 破基岩
+                Print.PRINT_ICE_FOR_WATER     // 冰替水热键
         );
     }
 

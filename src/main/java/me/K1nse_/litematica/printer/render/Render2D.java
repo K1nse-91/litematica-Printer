@@ -19,7 +19,9 @@ import net.minecraft.world.level.block.ShulkerBoxBlock;
 
 import java.awt.*;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 统一的 2D 渲染管理器，负责 HUD 的绘制。
@@ -30,6 +32,12 @@ public class Render2D {
 
     private static final int HUD_PADDING = 6;
     private static final int HUD_LINE_HEIGHT = 12;
+    private static final Color HUD_PANEL_BG = new Color(0, 0, 0, 140);
+    private static final Color HUD_TITLE_COLOR = new Color(120, 255, 120, 255);
+    private static final Color HUD_BAR_BG = new Color(255, 255, 255, 60);
+    private static final Color HUD_BAR_FG = new Color(255, 220, 0, 255);
+    private static final Color HUD_SUMMARY_COLOR = new Color(200, 220, 255, 255);
+    private static final Color HUD_DRAG_BORDER = new Color(255, 220, 0, 255);
 
     private long cachedHudTick = Long.MIN_VALUE;
     private float cachedHudWidth = Float.NaN;
@@ -40,6 +48,11 @@ public class Render2D {
     private HudLayouts cachedHudLayouts;
     private long hudStartWallMs;
     private boolean hudTiming;
+    private long cachedProgressTick = Long.MIN_VALUE;
+    private int cachedProgressScale = Integer.MIN_VALUE;
+    private int cachedProgressMask = -1;
+    private ProgressSnapshot cachedProgressSnapshot;
+    private final Map<Integer, int[]> roundedCornerArgbCache = new HashMap<>();
 
     private Render2D() {
     }
@@ -153,42 +166,110 @@ public class Render2D {
         if (!Configs.Core.RENDER_HUD.getBooleanValue()) {
             return;
         }
-        // 收集激活模式
-        List<HudStatsManager.Mode> active = new ArrayList<>();
-        if (ConfigUtils.isPrintMode()) active.add(HudStatsManager.Mode.PRINT);
-        if (ConfigUtils.isMineMode()) active.add(HudStatsManager.Mode.MINE);
-        if (ConfigUtils.isFillMode()) active.add(HudStatsManager.Mode.FILL);
-        if (ConfigUtils.isFluidMode()) active.add(HudStatsManager.Mode.FLUID);
-        if (ConfigUtils.isBedrockMode()) active.add(HudStatsManager.Mode.BEDROCK);
-        if (active.isEmpty()) {
+        int activeMask = 0;
+        if (ConfigUtils.isPrintMode()) activeMask |= 1;
+        if (ConfigUtils.isMineMode()) activeMask |= 2;
+        if (ConfigUtils.isFillMode()) activeMask |= 4;
+        if (ConfigUtils.isFluidMode()) activeMask |= 8;
+        if (ConfigUtils.isBedrockMode()) activeMask |= 16;
+        if (activeMask == 0) {
             this.hudTiming = false;
+            this.cachedProgressSnapshot = null;
             return;
         }
         // 计时：从首次激活开始累计
-        long now = System.currentTimeMillis();
+        long nowWallMs = System.currentTimeMillis();
         if (!this.hudTiming) {
-            this.hudStartWallMs = now;
+            this.hudStartWallMs = nowWallMs;
             this.hudTiming = true;
         }
-        long elapsedSec = Math.max(0L, (now - this.hudStartWallMs) / 1000L);
 
         Minecraft mc = Minecraft.getInstance();
         int baseX = Configs.Core.RENDER_HUD_X.getIntegerValue();
         int baseY = Configs.Core.RENDER_HUD_Y.getIntegerValue();
+        int scaleInt = Configs.Core.RENDER_HUD_SCALE.getIntegerValue();
+        long currentTick = mc.level == null ? nowWallMs / 50L : mc.level.getGameTime();
+        ProgressSnapshot snapshot = this.cachedProgressSnapshot;
+        if (snapshot == null
+                || currentTick != this.cachedProgressTick
+                || scaleInt != this.cachedProgressScale
+                || activeMask != this.cachedProgressMask) {
+            snapshot = this.buildProgressSnapshot(mc, nowWallMs, activeMask);
+            this.cachedProgressSnapshot = snapshot;
+            this.cachedProgressTick = currentTick;
+            this.cachedProgressScale = scaleInt;
+            this.cachedProgressMask = activeMask;
+        }
+
+        float scale = snapshot.scale();
+        int padding = snapshot.padding();
+        int lineStep = snapshot.lineStep();
+        int modeRowH = snapshot.modeRowH();
+        int baseWidth = snapshot.baseWidth();
+        int baseHeight = snapshot.baseHeight();
+        List<String> lines = snapshot.lines();
+        double[] bars = snapshot.bars();
+        int activeCount = bars.length;
+
+        // 绘制圆角面板（分段填充 + 预缓存四角抗锯齿渐变）
+        int radius = Math.max(3, Math.round(4 * scale));
+        fillRoundedRect(baseX, baseY, baseWidth, baseHeight, radius, HUD_PANEL_BG);
+        // 拖动模式：黄色高亮边框
+        if (hudDragging) {
+            Render2DUtils.fill(baseX - 1, baseY - 1, baseX + baseWidth + 1, baseY, HUD_DRAG_BORDER);
+            Render2DUtils.fill(baseX - 1, baseY + baseHeight, baseX + baseWidth + 1, baseY + baseHeight + 1, HUD_DRAG_BORDER);
+            Render2DUtils.fill(baseX - 1, baseY, baseX, baseY + baseHeight, HUD_DRAG_BORDER);
+            Render2DUtils.fill(baseX + baseWidth, baseY, baseX + baseWidth + 1, baseY + baseHeight, HUD_DRAG_BORDER);
+        }
+        int ty = baseY + padding;
+        // 标题（绿色）
+        Render2DUtils.drawStringScaled(lines.get(0), baseX + padding, ty, HUD_TITLE_COLOR, true, scale);
+        ty += lineStep;
+        // 模式行 + 进度条（黄色，与下一行拉开间距）
+        int barX = baseX + padding;
+        int barW = Math.max(20, baseWidth - padding * 2);
+        int barH = Math.max(2, Math.round(3 * scale));
+        int barOffset = lineStep + Math.max(1, Math.round(2 * scale));
+        for (int i = 0; i < activeCount; i++) {
+            Render2DUtils.drawStringScaled(lines.get(i + 1), baseX + padding, ty, Color.WHITE, true, scale);
+            double prog = bars[i];
+            if (prog >= 0.0D) {
+                int barY = ty + barOffset;
+                Render2DUtils.fill(barX, barY, barX + barW, barY + barH, HUD_BAR_BG);
+                Render2DUtils.fill(barX, barY, barX + (int) (barW * clamp(prog, 0.0D, 1.0D)), barY + barH, HUD_BAR_FG);
+            }
+            ty += modeRowH;
+        }
+        // 汇总行（浅蓝）
+        for (int i = 1 + activeCount; i < lines.size(); i++) {
+            Render2DUtils.drawStringScaled(lines.get(i), baseX + padding, ty, HUD_SUMMARY_COLOR, true, scale);
+            ty += lineStep;
+        }
+    }
+
+    private ProgressSnapshot buildProgressSnapshot(Minecraft mc, long nowWallMs, int activeMask) {
+        List<HudStatsManager.Mode> active = new ArrayList<>(5);
+        if ((activeMask & 1) != 0) active.add(HudStatsManager.Mode.PRINT);
+        if ((activeMask & 2) != 0) active.add(HudStatsManager.Mode.MINE);
+        if ((activeMask & 4) != 0) active.add(HudStatsManager.Mode.FILL);
+        if ((activeMask & 8) != 0) active.add(HudStatsManager.Mode.FLUID);
+        if ((activeMask & 16) != 0) active.add(HudStatsManager.Mode.BEDROCK);
+
+        long elapsedSec = Math.max(0L, (nowWallMs - this.hudStartWallMs) / 1000L);
         float scale = getHudScale();
         int padding = Math.max(1, Math.round(6 * scale));
         int lineStep = Math.max(1, Math.round(12 * scale));
 
-        // 行内容 + 每模式的进度条
-        List<String> lines = new ArrayList<>();
-        List<Double> bars = new ArrayList<>();
+        int activeCount = active.size();
+        List<String> lines = new ArrayList<>(activeCount + 5);
+        double[] bars = new double[activeCount];
         lines.add("[Litematica Printer]");
-        for (HudStatsManager.Mode mode : active) {
+        for (int i = 0; i < activeCount; i++) {
+            HudStatsManager.Mode mode = active.get(i);
             long total;
             long finished;
             double progress;
             if (mode == HudStatsManager.Mode.BEDROCK) {
-                // 破基岩进度来自 BedrockController（与 PrintProgressTracker 无关）
                 BedrockController.HudSnapshot bedrock = BedrockController.getHudSnapshot();
                 total = bedrock.submittedTargets();
                 finished = bedrock.confirmedSuccesses();
@@ -199,18 +280,21 @@ public class Render2D {
                 progress = PrintProgressTracker.INSTANCE.getProgress(mode);
             }
             if (total <= 0) {
-                bars.add(-1.0D);
-                lines.add(getModeDisplayName(mode) + "  无目标");
+                bars[i] = -1.0D;
+                String stateLabel = mode != HudStatsManager.Mode.BEDROCK && PrintProgressTracker.INSTANCE.isScanning(mode)
+                        ? "统计中..."
+                        : "无目标";
+                lines.add(getModeDisplayName(mode) + "  " + stateLabel);
                 continue;
             }
-            bars.add(progress);
+            bars[i] = progress;
             lines.add(getModeDisplayName(mode) + "  " + Math.round(progress * 100) + "% (" + finished + "/" + total + ")");
         }
-        // 汇总：速度 / 耗时 / 预计剩余 / 材料
         double rate = 0.0D;
         long totalAll = 0L;
         long finishedAll = 0L;
-        for (HudStatsManager.Mode mode : active) {
+        for (int i = 0; i < activeCount; i++) {
+            HudStatsManager.Mode mode = active.get(i);
             rate += HudStatsManager.INSTANCE.snapshot(mode).completedRatePerSecond();
             totalAll += PrintProgressTracker.INSTANCE.getTotal(mode);
             finishedAll += PrintProgressTracker.INSTANCE.getFinished(mode);
@@ -223,65 +307,71 @@ public class Render2D {
         int[] mats = countMaterials();
         lines.add("材料  背包 " + mats[0] + " 方块 · 潜影盒 " + mats[1]);
 
-        // 面板尺寸
         int maxWidth = 0;
-        for (String line : lines) {
-            maxWidth = Math.max(maxWidth, mc.font.width(line));
+        for (int i = 0; i < lines.size(); i++) {
+            maxWidth = Math.max(maxWidth, mc.font.width(lines.get(i)));
         }
         int baseWidth = maxWidth + padding * 2;
-        int barGap = Math.max(3, Math.round(6 * scale));        // 模式行内进度条占位
+        int barGap = Math.max(3, Math.round(6 * scale));
         int modeRowH = lineStep + barGap;
-        int summaryRows = lines.size() - 1 - active.size();
-        int baseHeight = lineStep + active.size() * modeRowH + summaryRows * lineStep + padding * 2;
+        int summaryRows = lines.size() - 1 - activeCount;
+        int baseHeight = lineStep + activeCount * modeRowH + summaryRows * lineStep + padding * 2;
+        return new ProgressSnapshot(List.copyOf(lines), bars, baseWidth, baseHeight, padding, lineStep, modeRowH, scale);
+    }
 
-        // 绘制圆角面板（分段填充 + 四角抗锯齿渐变，无重叠 → 半透明背景不出现色斑）
-        int radius = Math.max(3, Math.round(4 * scale));
-        fillRoundedRect(baseX, baseY, baseWidth, baseHeight, radius, new Color(0, 0, 0, 140));
-        // 拖动模式：黄色高亮边框
-        if (hudDragging) {
-            Render2DUtils.fill(baseX - 1, baseY - 1, baseX + baseWidth + 1, baseY, new Color(255, 220, 0, 255));
-            Render2DUtils.fill(baseX - 1, baseY + baseHeight, baseX + baseWidth + 1, baseY + baseHeight + 1, new Color(255, 220, 0, 255));
-            Render2DUtils.fill(baseX - 1, baseY, baseX, baseY + baseHeight, new Color(255, 220, 0, 255));
-            Render2DUtils.fill(baseX + baseWidth, baseY, baseX + baseWidth + 1, baseY + baseHeight, new Color(255, 220, 0, 255));
-        }
-        int ty = baseY + padding;
-        // 标题（绿色）
-        Render2DUtils.drawStringScaled(lines.get(0), baseX + padding, ty, new Color(120, 255, 120, 255), true, scale);
-        ty += lineStep;
-        // 模式行 + 进度条（黄色，与下一行拉开间距）
-        int barIndex = 0;
-        for (int i = 1; i <= active.size(); i++) {
-            Render2DUtils.drawStringScaled(lines.get(i), baseX + padding, ty, Color.WHITE, true, scale);
-            double prog = bars.get(barIndex++);
-            if (prog >= 0.0D) {
-                int barX = baseX + padding;
-                int barW = Math.max(20, baseWidth - padding * 2);
-                int barH = Math.max(2, Math.round(3 * scale));
-                int barY = ty + lineStep + Math.max(1, Math.round(2 * scale));
-                Render2DUtils.fill(barX, barY, barX + barW, barY + barH, new Color(255, 255, 255, 60));
-                Render2DUtils.fill(barX, barY, barX + (int) (barW * clamp(prog, 0.0D, 1.0D)), barY + barH, new Color(255, 220, 0, 255));
+    private record ProgressSnapshot(
+            List<String> lines,
+            double[] bars,
+            int baseWidth,
+            int baseHeight,
+            int padding,
+            int lineStep,
+            int modeRowH,
+            float scale
+    ) {
+    }
+
+    /** 圆角矩形：中心/四边分段填充 + 预缓存四角逐像素抗锯齿（无每帧开方与 Color 对象分配） */
+    private void fillRoundedRect(int x, int y, int w, int h, int r, Color color) {
+        int r2 = Math.max(2, Math.min(r, Math.min(w / 2, h / 2)));
+        int argb = color.getRGB();
+        // 中心
+        Render2DUtils.fillArgb(x + r2, y + r2, x + w - r2, y + h - r2, argb);
+        // 四边
+        Render2DUtils.fillArgb(x + r2, y, x + w - r2, y + r2, argb);          // 顶
+        Render2DUtils.fillArgb(x + r2, y + h - r2, x + w - r2, y + h, argb);  // 底
+        Render2DUtils.fillArgb(x, y + r2, x + r2, y + h - r2, argb);          // 左
+        Render2DUtils.fillArgb(x + w - r2, y + r2, x + w, y + h - r2, argb);  // 右
+
+        int[] cornerPixels = getOrBuildCornerArgb(r2, color);
+        for (int j = 0; j < r2; j++) {
+            int rowOffset = j * r2;
+            for (int i = 0; i < r2; i++) {
+                int pixelArgb = cornerPixels[rowOffset + i];
+                if (pixelArgb == 0) {
+                    continue;
+                }
+                // 左上
+                Render2DUtils.fillArgb(x + i, y + j, x + i + 1, y + j + 1, pixelArgb);
+                // 右上
+                Render2DUtils.fillArgb(x + w - 1 - i, y + j, x + w - i, y + j + 1, pixelArgb);
+                // 左下
+                Render2DUtils.fillArgb(x + i, y + h - 1 - j, x + i + 1, y + h - j, pixelArgb);
+                // 右下
+                Render2DUtils.fillArgb(x + w - 1 - i, y + h - 1 - j, x + w - i, y + h - j, pixelArgb);
             }
-            ty += modeRowH;
-        }
-        // 汇总行（浅蓝）
-        for (int i = 1 + active.size(); i < lines.size(); i++) {
-            Render2DUtils.drawStringScaled(lines.get(i), baseX + padding, ty, new Color(200, 220, 255, 255), true, scale);
-            ty += lineStep;
         }
     }
 
-    /** 圆角矩形：中心/四边分段填充 + 四角逐像素抗锯齿（按覆盖率渐变 alpha，过渡平滑无锯齿） */
-    private void fillRoundedRect(int x, int y, int w, int h, int r, Color color) {
-        int r2 = Math.max(2, Math.min(r, Math.min(w / 2, h / 2)));
+    private int[] getOrBuildCornerArgb(int r2, Color color) {
+        int rgbMask = color.getRGB() & 0x00FFFFFF;
         int baseAlpha = color.getAlpha();
-        // 中心
-        Render2DUtils.fill(x + r2, y + r2, x + w - r2, y + h - r2, color);
-        // 四边
-        Render2DUtils.fill(x + r2, y, x + w - r2, y + r2, color);          // 顶
-        Render2DUtils.fill(x + r2, y + h - r2, x + w - r2, y + h, color);  // 底
-        Render2DUtils.fill(x, y + r2, x + r2, y + h - r2, color);          // 左
-        Render2DUtils.fill(x + w - r2, y + r2, x + w, y + h - r2, color);  // 右
-        // 四角：角部 r×r 区域逐像素，圆内全 alpha、边界按覆盖率渐变（抗锯齿）
+        int key = 31 * (31 * r2 + baseAlpha) + rgbMask;
+        int[] cached = this.roundedCornerArgbCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        int[] table = new int[r2 * r2];
         double cx = r2 - 0.5;
         double inner = r2 - 1.0;
         for (int j = 0; j < r2; j++) {
@@ -298,20 +388,16 @@ public class Render2D {
                     cov = r2 - dist;
                 }
                 int a = (int) Math.round(baseAlpha * Math.max(0.0, Math.min(1.0, cov)));
-                if (a <= 0) {
-                    continue;
+                if (a > 0) {
+                    table[j * r2 + i] = ((a & 0xFF) << 24) | rgbMask;
                 }
-                Color corner = new Color(color.getRed(), color.getGreen(), color.getBlue(), a);
-                // 左上
-                Render2DUtils.fill(x + i, y + j, x + i + 1, y + j + 1, corner);
-                // 右上
-                Render2DUtils.fill(x + w - 1 - i, y + j, x + w - i, y + j + 1, corner);
-                // 左下
-                Render2DUtils.fill(x + i, y + h - 1 - j, x + i + 1, y + h - j, corner);
-                // 右下
-                Render2DUtils.fill(x + w - 1 - i, y + h - 1 - j, x + w - i, y + h - j, corner);
             }
         }
+        if (this.roundedCornerArgbCache.size() >= 32) {
+            this.roundedCornerArgbCache.clear();
+        }
+        this.roundedCornerArgbCache.put(key, table);
+        return table;
     }
 
     private String formatDuration(long sec) {

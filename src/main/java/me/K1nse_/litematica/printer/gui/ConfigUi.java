@@ -54,8 +54,22 @@ public class ConfigUi extends GuiConfigsBase {
         this.clearOptions();
         int x = 10;
         int y = 26;
+        int maxRight = Math.max(120, this.width - 10);
         for (Tab tab : Tab.values()) {
-            x += this.createButton(x, y, -1, tab);
+            ButtonGeneric button = new ButtonGeneric(x, y, -1, 20, tab.getName(), tab.getComment());
+            if (x > 10 && x + button.getWidth() > maxRight) {
+                x = 10;
+                y += 22;
+                button = new ButtonGeneric(x, y, -1, 20, tab.getName(), tab.getComment());
+            }
+            button.setEnabled(ConfigUi.tab != tab);
+            this.addButton(button, new ButtonListener(tab, this));
+            x += button.getWidth() + 2;
+        }
+        int desiredListY = y + 24;
+        if (desiredListY != this.getListY()) {
+            this.setListPosition(10, desiredListY);
+            this.reCreateListWidget();
         }
         this.lastVisibilitySignature = this.computeVisibilitySignature();
     }
@@ -64,13 +78,6 @@ public class ConfigUi extends GuiConfigsBase {
         reCreateListWidget();
         Objects.requireNonNull(getListWidget()).resetScrollbarPosition();
         initGui();
-    }
-
-    private int createButton(int x, int y, int width, Tab tab) {
-        ButtonGeneric button = new ButtonGeneric(x, y, width, 20, tab.getName(), tab.getComment());
-        button.setEnabled(ConfigUi.tab != tab);
-        this.addButton(button, new ButtonListener(tab, this));
-        return button.getWidth() + 2;
     }
 
     @Override
@@ -89,15 +96,16 @@ public class ConfigUi extends GuiConfigsBase {
 
     public enum Tab {
         CORE(I18n.of("category.core")),
-        SPECIAL(I18n.of("category.special")),
+        HOTKEYS(I18n.of("category.hotkeys")),
         PLACEMENT(I18n.of("category.placement")),
         BREAK(I18n.of("category.break")),
-        HOTKEYS(I18n.of("category.hotkeys")),
         PRINT(I18n.of("category.print")),
         EXCAVATE(I18n.of("category.mine")),
         FILL(I18n.of("category.fill")),
         FLUID(I18n.of("category.fluid")),
-        BEDROCK(I18n.of("category.bedrock"));
+        BEDROCK(I18n.of("category.bedrock")),
+        GO(I18n.of("category.go")),
+        SPECIAL(I18n.of("category.special"));
 
         private final I18n i18n;
 
@@ -116,15 +124,16 @@ public class ConfigUi extends GuiConfigsBase {
         public ImmutableList<IConfigBase> getConfigs() {
             return switch (this) {
                 case CORE -> Configs.Core.OPTIONS;
-                case SPECIAL -> Configs.Special.OPTIONS;
+                case HOTKEYS -> Configs.Hotkeys.OPTIONS;
                 case PLACEMENT -> Configs.Placement.OPTIONS;
                 case BREAK -> Configs.Break.OPTIONS;
-                case BEDROCK -> Configs.Bedrock.OPTIONS;
                 case PRINT -> Configs.Print.OPTIONS;
                 case EXCAVATE -> Configs.Mine.OPTIONS;
                 case FILL -> Configs.Fill.OPTIONS;
                 case FLUID -> Configs.Fluid.OPTIONS;
-                case HOTKEYS -> Configs.Hotkeys.OPTIONS;
+                case BEDROCK -> Configs.Bedrock.OPTIONS;
+                case GO -> Configs.Go.OPTIONS;
+                case SPECIAL -> Configs.Special.OPTIONS;
             };
         }
     }

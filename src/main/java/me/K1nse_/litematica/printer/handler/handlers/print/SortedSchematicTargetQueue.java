@@ -1,6 +1,8 @@
 package me.K1nse_.litematica.printer.handler.handlers.print;
 
 import fi.dy.masa.litematica.world.WorldSchematic;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import me.K1nse_.litematica.printer.handler.scan.ScanCache;
 import me.K1nse_.litematica.printer.handler.scan.ScanIntent;
 import me.K1nse_.litematica.printer.printer.PrinterBox;
@@ -14,10 +16,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Set;
 
 public final class SortedSchematicTargetQueue {
     private final Deque<BlockPos> queue = new ArrayDeque<>();
@@ -43,7 +43,7 @@ public final class SortedSchematicTargetQueue {
         int collectLimit = scanGuardLimit > 0 ? scanGuardLimit : Integer.MAX_VALUE;
         boolean previousHasMoreSource = this.hasMoreSource;
         List<BlockPos> positions = new ArrayList<>();
-        Set<Long> queuedKeys = new HashSet<>();
+        LongSet queuedKeys = new LongOpenHashSet();
         while (!this.queue.isEmpty()) {
             BlockPos queued = this.queue.removeFirst();
             if (!containsAny(sourceBoxes, queued)) {
@@ -78,8 +78,53 @@ public final class SortedSchematicTargetQueue {
                 }
             }
         }
-        positions.sort(createComparator(schematic, player));
-        this.queue.addAll(positions);
+        int count = positions.size();
+        if (count > 1) {
+            Item heldItem = player.getMainHandItem().getItem();
+            Vec3 eye = player.getEyePosition();
+            Vec3 view = player.getLookAngle().normalize();
+            double eyeX = eye.x;
+            double eyeY = eye.y;
+            double eyeZ = eye.z;
+            double viewX = view.x;
+            double viewY = view.y;
+            double viewZ = view.z;
+
+            List<ScoredTarget> scored = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                BlockPos pos = positions.get(i);
+                boolean notHeld = schematic.getBlockState(pos).getBlock().asItem() != heldItem;
+                double dx = (pos.getX() + 0.5D) - eyeX;
+                double dy = (pos.getY() + 0.5D) - eyeY;
+                double dz = (pos.getZ() + 0.5D) - eyeZ;
+                double distSqr = dx * dx + dy * dy + dz * dz;
+                double viewScore = distSqr < 1.0E-6D
+                        ? 0.0D
+                        : -((dx * viewX + dy * viewY + dz * viewZ) / Math.sqrt(distSqr));
+                scored.add(new ScoredTarget(pos, notHeld, distSqr, viewScore));
+            }
+            scored.sort(SCORED_TARGET_COMPARATOR);
+            for (int i = 0; i < count; i++) {
+                this.queue.add(scored.get(i).pos);
+            }
+        } else {
+            this.queue.addAll(positions);
+        }
+    }
+
+    private static final Comparator<ScoredTarget> SCORED_TARGET_COMPARATOR = (a, b) -> {
+        int cmp = Boolean.compare(a.notHeld, b.notHeld);
+        if (cmp != 0) {
+            return cmp;
+        }
+        cmp = Double.compare(a.distSqr, b.distSqr);
+        if (cmp != 0) {
+            return cmp;
+        }
+        return Double.compare(a.viewScore, b.viewScore);
+    };
+
+    private record ScoredTarget(BlockPos pos, boolean notHeld, double distSqr, double viewScore) {
     }
 
     private static boolean containsAny(List<PrinterBox> boxes, BlockPos pos) {
@@ -109,27 +154,5 @@ public final class SortedSchematicTargetQueue {
                 return null;
             }
         };
-    }
-
-    private static Comparator<BlockPos> createComparator(WorldSchematic schematic, LocalPlayer player) {
-        Item heldItem = player.getMainHandItem().getItem();
-        Vec3 eye = player.getEyePosition();
-        Vec3 view = player.getLookAngle().normalize();
-        return Comparator
-                .comparing((BlockPos pos) -> !isHoldingRequiredItem(schematic, heldItem, pos))
-                .thenComparingDouble(pos -> Vec3.atCenterOf(pos).distanceToSqr(eye))
-                .thenComparingDouble(pos -> getViewAngleScore(eye, view, pos));
-    }
-
-    private static boolean isHoldingRequiredItem(WorldSchematic schematic, Item heldItem, BlockPos pos) {
-        return schematic.getBlockState(pos).getBlock().asItem() == heldItem;
-    }
-
-    private static double getViewAngleScore(Vec3 eye, Vec3 view, BlockPos pos) {
-        Vec3 toTarget = Vec3.atCenterOf(pos).subtract(eye);
-        if (toTarget.lengthSqr() < 1.0E-6D) {
-            return 0.0D;
-        }
-        return -view.dot(toTarget.normalize());
     }
 }

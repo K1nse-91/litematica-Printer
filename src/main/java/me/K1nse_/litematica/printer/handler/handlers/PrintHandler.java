@@ -120,6 +120,14 @@ public class PrintHandler extends Module {
         this.ctx = null;
         this.printTasks.clear();
         this.sortedTargets.clear();
+        this.pendingGroups.clear();
+        this.groupCollecting = true;
+        this.groupIter = null;
+        this.currentGroupEntry = null;
+        this.pendingCount = 0;
+        this.retryTable.clear();
+        this.activePlacementItem = null;
+        this.nextPlacementItemTick = 0L;
     }
 
     @Override
@@ -157,9 +165,9 @@ public class PrintHandler extends Module {
         }
         this.ctx = new SchematicBlockContext(client, level, schematic, blockPos);
         if (this.shouldSkipRequiredState(ctx.requiredState)) {
-        if (this.shouldDeferShulker(ctx)) {
             return false;
         }
+        if (this.shouldDeferShulker(ctx)) {
             return false;
         }
         PrintTaskBuildResult taskResult = this.printTasks.buildAction(ctx);
@@ -221,10 +229,10 @@ public class PrintHandler extends Module {
         }
         if (result.cooldownTicks() >= 0) {
             setBlockPosCooldown(blockPos, result.cooldownTicks());
+        }
         if (this.ctx != null && result.taskEvent() != PrintPlacementResult.TaskEvent.FAILURE) {
             this.trackForRetry(blockPos, this.ctx.requiredState);
             this.trackShulkerPlaced(blockPos, this.ctx.requiredState);
-        }
         }
     }
 
@@ -285,8 +293,14 @@ public class PrintHandler extends Module {
         if (schematic == null || this.level == null || this.player == null) {
             return;
         }
+        if (!this.canReachIterationPosition(blockPos)) {
+            return;
+        }
+        if (InteractionUtils.INSTANCE.isRecentlyBroken(blockPos) && !this.printTasks.isActiveTaskPos(blockPos)) {
+            return;
+        }
         SchematicBlockContext ctx = new SchematicBlockContext(this.client, this.level, schematic, blockPos);
-        if (this.shouldSkipRequiredState(ctx.requiredState)) {
+        if (this.shouldSkipRequiredState(ctx.requiredState) || this.shouldDeferShulker(ctx)) {
             return;
         }
         Optional<Action> action = Guides.INSTANCE.buildAction(ctx);
@@ -360,7 +374,7 @@ public class PrintHandler extends Module {
         }
         long now = this.level.getGameTime();
         int cooldown = Math.max(4, ConfigUtils.getPlaceCooldown());
-        List<BlockPos> retryPositions = new ArrayList<>();
+        List<BlockPos> retryPositions = null;
         Iterator<Map.Entry<Long, RetryEntry>> iterator = this.retryTable.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<Long, RetryEntry> entry = iterator.next();
@@ -379,7 +393,13 @@ public class PrintHandler extends Module {
                 continue;
             }
             entry.setValue(new RetryEntry(pos, record.requiredState(), now, record.attempts() + 1));
+            if (retryPositions == null) {
+                retryPositions = new ArrayList<>(4);
+            }
             retryPositions.add(pos);
+        }
+        if (retryPositions == null) {
+            return;
         }
         for (BlockPos pos : retryPositions) {
             SchematicBlockContext retryCtx = new SchematicBlockContext(this.client, this.level, schematic, pos);
@@ -398,7 +418,11 @@ public class PrintHandler extends Module {
         }
         this.retryTable.put(pos.asLong(), new RetryEntry(pos.immutable(), requiredState, this.level.getGameTime(), 0));
         if (this.retryTable.size() > 512) {
-            this.retryTable.clear();
+            Iterator<Map.Entry<Long, RetryEntry>> it = this.retryTable.entrySet().iterator();
+            while (this.retryTable.size() > 512 && it.hasNext()) {
+                it.next();
+                it.remove();
+            }
         }
     }
 

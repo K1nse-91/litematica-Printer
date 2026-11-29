@@ -7,9 +7,12 @@ import me.K1nse_.litematica.printer.handler.handlers.*;
 import me.K1nse_.litematica.printer.printer.ActionManager;
 import me.K1nse_.litematica.printer.printer.RttReplayController;
 import me.K1nse_.litematica.printer.printer.zxy.inventory.SwitchItem;
+import me.K1nse_.litematica.printer.printer.zxy.utils.ZxyUtils;
 import me.K1nse_.litematica.printer.utils.CooldownUtils;
+import me.K1nse_.litematica.printer.utils.HandRestockShulkerCompat;
 import me.K1nse_.litematica.printer.utils.InteractionUtils;
 import me.K1nse_.litematica.printer.utils.InventorySwitchGuard;
+import me.K1nse_.litematica.printer.utils.PacketSoundConfirmationTracker;
 import me.K1nse_.litematica.printer.utils.minecraft.NetworkUtils;
 import me.K1nse_.litematica.printer.utils.mods.TakeItOutUtils;
 import net.minecraft.client.Minecraft;
@@ -35,6 +38,10 @@ public class ClientPlayerTickManager {
     private static final TickScheduler SCHEDULER = new TickScheduler(VALUES);
 
     public static void tick() {
+        //#if MC >= 260100
+        // 内置 Servux 容器同步（先于 ZxyUtils 驱动异步读取队列）
+        me.K1nse_.litematica.printer.utils.servux.ServuxContainerSync.tick();
+        //#endif
         // 背包同步状态机（移植自 EMT）
         me.K1nse_.litematica.printer.printer.zxy.utils.ZxyUtils.tick();
         //#if MC >= 260100
@@ -74,10 +81,17 @@ public class ClientPlayerTickManager {
         InteractionUtils.INSTANCE.resetRuntime();
         InventorySwitchGuard.reset();
         TakeItOutUtils.resetPending();
+        HandRestockShulkerCompat.resetRuntime();
+        PacketSoundConfirmationTracker.reset();
+        PrintProgressTracker.INSTANCE.reset();
         SwitchItem.reSet();
+        me.K1nse_.litematica.printer.utils.mods.AxShulkersCache.reset();
         me.K1nse_.litematica.printer.printer.zxy.inventory.InventoryUtils.resetRuntime();
+        ZxyUtils.resetRuntime();
         BedrockController.reset();
         //#if MC >= 260100
+        me.K1nse_.litematica.printer.utils.servux.ServuxContainerSync.resetRuntime();
+        me.K1nse_.litematica.printer.containerscan.ContainerScanClient.resetRuntime();
         GhastFlyer.resetRuntime();
         GoManager.INSTANCE.stop(null);
         //#endif

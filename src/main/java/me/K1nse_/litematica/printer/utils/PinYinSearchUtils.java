@@ -10,13 +10,19 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 拼音搜索工具类：将中文字符串转换为全拼/简拼组合，支持拼音包含性判断
- * 无状态设计，线程安全
+ * 线程安全并带结果缓存
  */
 public class PinYinSearchUtils {
+    private static final int MAX_CACHE_SIZE = 4096;
+    private static final Map<String, List<String>> PINYIN_CACHE = new ConcurrentHashMap<>();
     // 复用拼音格式配置（常量），避免重复创建
     private static final HanyuPinyinOutputFormat PINYIN_FORMAT;
 
@@ -33,38 +39,78 @@ public class PinYinSearchUtils {
      * @param str 输入字符串（支持中文、英文、数字等混合）
      * @return 拼音组合列表（非null）
      */
-    public static synchronized ArrayList<String> getPinYin(@Nullable String str) {
-        // 空值处理：输入null/空字符串返回空列表
+    public static ArrayList<String> getPinYin(@Nullable String str) {
+        List<String> cached = getPinYinCached(str);
+        return cached.isEmpty() ? new ArrayList<>() : new ArrayList<>(cached);
+    }
+
+    /**
+     * 获取带缓存的不可变拼音组合列表，避免高频过滤路径重复转换与拷贝。
+     */
+    public static List<String> getPinYinCached(@Nullable String str) {
         if (str == null || str.isEmpty()) {
-            return new ArrayList<>();
+            return List.of();
+        }
+        List<String> cached = PINYIN_CACHE.get(str);
+        if (cached != null) {
+            return cached;
+        }
+        List<String> computed = List.copyOf(computePinYin(str));
+        if (PINYIN_CACHE.size() >= MAX_CACHE_SIZE) {
+            PINYIN_CACHE.clear();
+        }
+        PINYIN_CACHE.putIfAbsent(str, computed);
+        return computed;
+    }
+
+    private static ArrayList<String> computePinYin(String str) {
+        int len = str.length();
+        boolean allAscii = true;
+        for (int i = 0; i < len; i++) {
+            if (str.charAt(i) >= 128) {
+                allAscii = false;
+                break;
+            }
+        }
+        if (allAscii) {
+            ArrayList<String> asciiOnly = new ArrayList<>(2);
+            asciiOnly.add(str);
+            StringBuilder shortBuilder = new StringBuilder(len);
+            for (int i = 0; i < len; i++) {
+                shortBuilder.append(str.charAt(i));
+            }
+            asciiOnly.add(shortBuilder.toString());
+            return asciiOnly;
         }
 
-        char[] chars = str.toCharArray();
-        // 改用方法内局部变量存储每个字符的拼音数组，移除静态变量
-        List<String[]> charPinyinList = new ArrayList<>();
-
+        List<String[]> charPinyinList = new ArrayList<>(len);
         try {
-            for (char c : chars) {
+            for (int i = 0; i < len; i++) {
+                char c = str.charAt(i);
                 if (c < 128) {
-                    // 非中文字符：直接保留原字符
                     charPinyinList.add(new String[]{String.valueOf(c)});
                 } else {
-                    // 中文字符：获取所有读音，处理null情况
                     String[] pinyinArray = PinyinHelper.toHanyuPinyinStringArray(c, PINYIN_FORMAT);
                     if (pinyinArray == null || pinyinArray.length == 0) {
-                        // 生僻字/无法识别的汉字：保留原字符
                         charPinyinList.add(new String[]{String.valueOf(c)});
-                    } else {
+                    } else if (pinyinArray.length == 1) {
                         charPinyinList.add(pinyinArray);
+                    } else {
+                        // 去声调后常出现重复读音（如 shi1/shi2 -> "shi"），先去重避免组合数指数膨胀
+                        LinkedHashSet<String> unique = new LinkedHashSet<>(pinyinArray.length);
+                        for (String p : pinyinArray) {
+                            if (p != null && !p.isEmpty()) {
+                                unique.add(p);
+                            }
+                        }
+                        charPinyinList.add(unique.isEmpty() ? new String[]{String.valueOf(c)} : unique.toArray(new String[0]));
                     }
                 }
             }
         } catch (BadHanyuPinyinOutputFormatCombination e) {
-            // 友好的异常提示，携带上下文信息
             throw new RuntimeException("拼音格式配置错误，无法转换字符串：" + str, e);
         }
 
-        // 生成全拼+简拼组合
         return generatePinyinCombinations(charPinyinList);
     }
 
@@ -75,12 +121,17 @@ public class PinYinSearchUtils {
      * @return true=包含，false=不包含
      */
     public static boolean hasPinYin(@Nullable String zh, @Nullable String py) {
-        // 空值快速返回
         if (zh == null || zh.isEmpty() || py == null || py.isEmpty()) {
             return false;
         }
-        String lowerPy = py.toLowerCase();
-        return getPinYin(zh).stream().anyMatch(s -> s.contains(lowerPy));
+        String lowerPy = py.toLowerCase(Locale.ROOT);
+        List<String> list = getPinYinCached(zh);
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).contains(lowerPy)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

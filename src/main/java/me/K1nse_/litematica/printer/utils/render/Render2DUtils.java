@@ -77,11 +77,15 @@ public class Render2DUtils {
     }
 
     public static void fill(int x1, int y1, int x2, int y2, Color color) {
+        fillArgb(x1, y1, x2, y2, color.getRGB());
+    }
+
+    public static void fillArgb(int x1, int y1, int x2, int y2, int argb) {
         ensureInitialized();
         //#if MC > 11904
-        guiGraphics.fill(x1, y1, x2, y2, color.getRGB());
+        guiGraphics.fill(x1, y1, x2, y2, argb);
         //#else
-        //$$ GuiComponent.fill(poseStack, x1, y1, x2, y2, color.getRGB());
+        //$$ GuiComponent.fill(poseStack, x1, y1, x2, y2, argb);
         //#endif
     }
 

@@ -2,6 +2,7 @@ package me.K1nse_.litematica.printer.printer.zxy.inventory;
 
 import me.K1nse_.litematica.printer.I18n;
 import me.K1nse_.litematica.printer.utils.minecraft.MessageUtils;
+import me.K1nse_.litematica.printer.utils.mods.AxShulkersCache;
 import me.K1nse_.litematica.printer.utils.mods.ModLoadUtils;
 import me.K1nse_.litematica.printer.utils.mods.ShulkerUtils;
 import me.K1nse_.litematica.printer.config.Configs;
@@ -136,11 +137,23 @@ public class InventoryUtils {
 
     static int shulkerBoxSlot = -1;
 
+    public static @org.jetbrains.annotations.Nullable String getOpeningShulkerUuid() {
+        LocalPlayer player = client.player;
+        if (player == null || shulkerBoxSlot < 0 || shulkerBoxSlot >= player.inventoryMenu.slots.size()) {
+            return null;
+        }
+        return ShulkerUtils.getAxShulkersUuid(player.inventoryMenu.slots.get(shulkerBoxSlot).getItem());
+    }
+
     public static void switchInv() {
         LocalPlayer player = Minecraft.getInstance().player;
         AbstractContainerMenu sc = player.containerMenu;
         if (sc.equals(player.inventoryMenu)) {
             return;
+        }
+        String openAxUuid = getOpeningShulkerUuid();
+        if (openAxUuid != null) {
+            AxShulkersCache.recordMenu(openAxUuid, sc);
         }
         NonNullList<Slot> slots = sc.slots;
         boolean foundTarget = false;
@@ -169,7 +182,11 @@ public class InventoryUtils {
                             me.K1nse_.litematica.printer.utils.InventoryUtils.setSelectedSlot(player.getInventory(), c);
                             me.K1nse_.litematica.printer.utils.InventoryUtils.syncSelectedHotbarSlot();
                             me.K1nse_.litematica.printer.utils.InventorySwitchGuard.markSwitchIfNeeded(item);
+                            if (openAxUuid != null) {
+                                AxShulkersCache.recordMenu(openAxUuid, sc);
+                            }
                             player.closeContainer();
+                            AxShulkersCache.onMenuClosed(sc.containerId);
                             //刷新濳影盒
                             if (shulkerBoxSlot != -1) {
                                 client.gameMode.handleContainerInput(sc.containerId, shulkerBoxSlot, 0, ContainerInput.PICKUP, client.player);
@@ -207,6 +224,7 @@ public class InventoryUtils {
                 AbstractContainerMenu sc2 = player.containerMenu;
                 if (!sc2.equals(player.inventoryMenu)) {
                     player.closeContainer();
+                    AxShulkersCache.onMenuClosed(sc2.containerId);
                 }
                 return;
             }
@@ -215,62 +233,62 @@ public class InventoryUtils {
         AbstractContainerMenu sc2 = player.containerMenu;
         if (!sc2.equals(player.inventoryMenu)) {
             player.closeContainer();
+            AxShulkersCache.onMenuClosed(sc2.containerId);
         }
     }
 
     private static boolean openShulker(HashSet<Item> items) {
-        if (shulkerCooldown > 0) {
+        if (shulkerCooldown > 0 || client.player == null) {
             return false;
         }
+        AbstractContainerMenu sc = client.player.inventoryMenu;
+        // 第一轮：优先直接打开已知有货的普通潜影盒或已缓存 UUID 的 AxShulkers 潜影盒（零盲开）
         for (Item item : items) {
             if (missingItemCooldown.containsKey(item)) {
                 continue; // 缺失/取物失败冷却中，跳过该物品
             }
-            AbstractContainerMenu sc = Minecraft.getInstance().player.inventoryMenu;
             for (int i = 9; i < sc.slots.size(); i++) {
                 ItemStack stack = sc.slots.get(i).getItem();
-                String itemid = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-                if (itemid.contains("shulker_box") && stack.getCount() == 1) {
-                    // AxShulkers：内容在服务器数据库，本地读不到 → 盲开（打开后由 switchInv 检查容器内容）
-                    if (ShulkerUtils.shouldBlindOpen(stack)) {
-                        if (axShulkersAttemptedSlots.contains(i)) {
-                            continue; // 本轮已试过该槽位（空盒），跳过
-                        }
-                        try {
-                            shulkerBoxSlot = i;
-                            if (!ShulkerUtils.openShulker(stack, shulkerBoxSlot)) {
-                                shulkerBoxSlot = -1;
-                                continue;
-                            }
-                            ModLoadUtils.closeScreen++;
-                            isOpenHandler = true;
-                    markShulkerOpened();
-                            openHandlerTimeout = OPEN_HANDLER_TIMEOUT_TICKS;
-                            shulkerCooldown = Configs.Placement.QUICK_SHULKER_COOLDOWN.getIntegerValue();
-                            return true;
-                        } catch (Exception e) {
-                            shulkerBoxSlot = -1;
-                            axShulkersAttemptedSlots.add(i);
-                        }
-                    }
-                    NonNullList<ItemStack> items1 = fi.dy.masa.malilib.util.InventoryUtils.getStoredItems(stack, -1);
-                    if (items1.stream().anyMatch(s1 -> s1.getItem().equals(item))) {
-                        try {
-                            shulkerBoxSlot = i;
-                            if (!ShulkerUtils.openShulker(stack, shulkerBoxSlot)) {
-                                shulkerBoxSlot = -1;
-                                continue;
-                            }
-                            ModLoadUtils.closeScreen++;
-                            isOpenHandler = true;
-                    markShulkerOpened();
-                            openHandlerTimeout = OPEN_HANDLER_TIMEOUT_TICKS;
-                            shulkerCooldown = Configs.Placement.QUICK_SHULKER_COOLDOWN.getIntegerValue();
-                            return true;
-                        } catch (Exception e) {
-                        }
-                    }
+                if (!isSingleShulkerBox(stack)) {
+                    continue;
                 }
+                String axUuid = ShulkerUtils.getAxShulkersUuid(stack);
+                if (axUuid != null) {
+                    if (!axShulkersAttemptedSlots.contains(i)
+                            && AxShulkersCache.isCached(axUuid)
+                            && AxShulkersCache.containsItem(axUuid, item)
+                            && tryStartOpenShulker(i, stack)) {
+                        return true;
+                    }
+                    continue;
+                }
+                NonNullList<ItemStack> items1 = fi.dy.masa.malilib.util.InventoryUtils.getStoredItems(stack, -1);
+                if (items1.stream().anyMatch(s1 -> s1.getItem().equals(item)) && tryStartOpenShulker(i, stack)) {
+                    return true;
+                }
+            }
+        }
+        // 第二轮：仅当第一轮均未命中时，对尚未记录进 UUID 缓存的未知 AxShulkers 潜影盒盲开探测 1 个
+        for (Item item : items) {
+            if (missingItemCooldown.containsKey(item)) {
+                continue;
+            }
+            for (int i = 9; i < sc.slots.size(); i++) {
+                if (axShulkersAttemptedSlots.contains(i)) {
+                    continue;
+                }
+                ItemStack stack = sc.slots.get(i).getItem();
+                if (!isSingleShulkerBox(stack) || !ShulkerUtils.shouldBlindOpen(stack)) {
+                    continue;
+                }
+                String axUuid = ShulkerUtils.getAxShulkersUuid(stack);
+                if (axUuid != null && AxShulkersCache.isCached(axUuid)) {
+                    continue; // 已知没货，无需再盲开
+                }
+                if (tryStartOpenShulker(i, stack)) {
+                    return true;
+                }
+                axShulkersAttemptedSlots.add(i);
             }
         }
         // 所有物品在所有潜影盒里都没找到 → 标记缺失冷却，避免打印机持续请求时下一 tick 又全部重试一遍
@@ -280,6 +298,31 @@ public class InventoryUtils {
             }
         }
         return false;
+    }
+
+    private static boolean isSingleShulkerBox(ItemStack stack) {
+        return !stack.isEmpty()
+                && stack.getCount() == 1
+                && BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().contains("shulker_box");
+    }
+
+    private static boolean tryStartOpenShulker(int slotIndex, ItemStack stack) {
+        try {
+            shulkerBoxSlot = slotIndex;
+            if (!ShulkerUtils.openShulker(stack, shulkerBoxSlot)) {
+                shulkerBoxSlot = -1;
+                return false;
+            }
+            ModLoadUtils.closeScreen++;
+            isOpenHandler = true;
+            markShulkerOpened();
+            openHandlerTimeout = OPEN_HANDLER_TIMEOUT_TICKS;
+            shulkerCooldown = Configs.Placement.QUICK_SHULKER_COOLDOWN.getIntegerValue();
+            return true;
+        } catch (Exception e) {
+            shulkerBoxSlot = -1;
+            return false;
+        }
     }
 
     public static void tick() {
@@ -353,6 +396,11 @@ public class InventoryUtils {
         for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
             ItemStack box = player.getInventory().getItem(slot);
             if (box.isEmpty() || !BuiltInRegistries.ITEM.getKey(box.getItem()).getPath().contains("shulker_box")) {
+                continue;
+            }
+            String axUuid = ShulkerUtils.getAxShulkersUuid(box);
+            if (axUuid != null) {
+                count += AxShulkersCache.countItem(axUuid, item);
                 continue;
             }
             NonNullList<ItemStack> stored = fi.dy.masa.malilib.util.InventoryUtils.getStoredItems(box, -1);

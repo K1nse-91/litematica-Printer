@@ -9,6 +9,7 @@ import me.K1nse_.litematica.printer.utils.FilterUtils;
 import me.K1nse_.litematica.printer.utils.InteractionUtils;
 import me.K1nse_.litematica.printer.utils.PacketSoundConfirmationTracker;
 import me.K1nse_.litematica.printer.utils.minecraft.NetworkUtils;
+import me.K1nse_.litematica.printer.utils.mods.AxShulkersCache;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
@@ -22,6 +23,10 @@ import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+//#if MC >= 12102
+import net.minecraft.world.inventory.ContainerInput;
+//#endif
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.LiquidBlock;
@@ -796,4 +801,47 @@ public abstract class MixinMultiPlayerGameMode implements MultiPlayerGameModeExt
         ClientLevel level = this.minecraft.level;
         return level == null ? 0L : level.getGameTime();
     }
+
+    @Inject(method = "useItem", at = @At("HEAD"))
+    private void litematica_printer$trackManualShulkerUse(
+            Player player,
+            InteractionHand hand,
+            CallbackInfoReturnable<InteractionResult> cir
+    ) {
+        if (player != null) {
+            AxShulkersCache.markPendingManualOpen(player.getItemInHand(hand));
+        }
+    }
+
+    @Inject(method = "useItemOn", at = @At("HEAD"))
+    private void litematica_printer$clearPendingShulkerOnBlockUse(
+            LocalPlayer player,
+            InteractionHand hand,
+            BlockHitResult blockHitResult,
+            CallbackInfoReturnable<InteractionResult> cir
+    ) {
+        AxShulkersCache.clearPendingManualOpen();
+    }
+
+    //#if MC >= 12102
+    @Inject(method = "handleContainerInput", at = @At("HEAD"))
+    private void litematica_printer$trackManualShulkerSlotClick(
+            int containerId,
+            int slotNum,
+            int buttonNum,
+            ContainerInput containerInput,
+            Player player,
+            CallbackInfo ci
+    ) {
+        if (!me.K1nse_.litematica.printer.printer.zxy.inventory.InventoryUtils.isOpenHandler
+                && me.K1nse_.litematica.printer.printer.zxy.inventory.SwitchItem.reSwitchItem == null
+                && player != null
+                && player.inventoryMenu.containerId == containerId
+                && buttonNum == 1
+                && slotNum >= 0
+                && slotNum < player.inventoryMenu.slots.size()) {
+            AxShulkersCache.markPendingManualOpen(player.inventoryMenu.slots.get(slotNum).getItem());
+        }
+    }
+    //#endif
 }

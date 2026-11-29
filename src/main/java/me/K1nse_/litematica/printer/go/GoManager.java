@@ -728,20 +728,22 @@ public final class GoManager {
          int minChunkZ = minZ - 4 >> 4;
          int maxChunkZ = maxZ + 4 >> 4;
          LongOpenHashSet out = new LongOpenHashSet();
-         MutableBlockPos m = new MutableBlockPos();
          MutableBlockPos secMin = new MutableBlockPos();
 
          for (int sx = minChunkX; sx <= maxChunkX; sx++) {
             for (int sz = minChunkZ; sz <= maxChunkZ; sz++) {
                for (int sy = minChunkY; sy <= maxChunkY; sy++) {
-                  secMin.set(sx << 4, sy << 4, sz << 4);
-                  if (SchematicStateCache.INSTANCE.intersectsSchematic(secMin, secMin.offset(15, 15, 15))) {
-                     for (int x = sx << 4; x < (sx << 4) + 16; x++) {
-                        for (int y = sy << 4; y < (sy << 4) + 16; y++) {
-                           for (int z = sz << 4; z < (sz << 4) + 16; z++) {
-                              BlockState state = SchematicStateCache.INSTANCE.getSchematicState(m.set(x, y, z));
-                              if (state != null && !state.isAir()) {
-                                 out.add(BlockPos.asLong(x, y, z));
+                  if (SchematicStateCache.INSTANCE.intersectsSection(sx, sy, sz)) {
+                     secMin.set(sx << 4, sy << 4, sz << 4);
+                     List<SchematicStateCache.RegionPlanEntry> plan = SchematicStateCache.INSTANCE.planSection(secMin);
+                     for (SchematicStateCache.RegionPlanEntry entry : plan) {
+                        for (int x = entry.minX; x <= entry.maxX; x++) {
+                           for (int y = entry.minY; y <= entry.maxY; y++) {
+                              for (int z = entry.minZ; z <= entry.maxZ; z++) {
+                                 BlockState state = entry.stateAt(x, y, z);
+                                 if (state != null && !state.isAir()) {
+                                    out.add(BlockPos.asLong(x, y, z));
+                                 }
                               }
                            }
                         }

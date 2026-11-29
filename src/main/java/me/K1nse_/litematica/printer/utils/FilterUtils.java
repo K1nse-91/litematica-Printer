@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 /**
@@ -27,6 +28,10 @@ public class FilterUtils {
     private static final char STATE_START = '[';
     private static final char STATE_END = ']';
     private static final char PROPERTY_EQUALS = '=';
+    private static final int MAX_FILTER_CACHE_SIZE = 2048;
+    private static final Map<String, CompiledFilter> COMPILED_FILTER_CACHE = new ConcurrentHashMap<>();
+    private static final Map<Block, String> BLOCK_KEY_CACHE = new ConcurrentHashMap<>();
+    private static final Map<Item, String> ITEM_KEY_CACHE = new ConcurrentHashMap<>();
 
     /**
      * 字符串匹配规则：支持"包含"（c参数）或"精确相等"
@@ -36,17 +41,23 @@ public class FilterUtils {
      * @return true=匹配成功，false=匹配失败
      */
     public static boolean matchString(String targetStr, String matchStr, String[] matchRules) {
-        // 空值防护：任意字符串为null则直接不匹配
         if (targetStr == null || matchStr == null) {
             return false;
         }
-        // 规则1：是否启用"包含"匹配（只要有一个"c"参数就启用）
-        boolean enableContainsMatch = Arrays.asList(matchRules).contains(CONTAINS_FLAG);
-        boolean containsMatchResult = enableContainsMatch && targetStr.contains(matchStr);
-        // 规则2：精确相等匹配
-        boolean exactMatchResult = targetStr.equals(matchStr);
-        // 满足任一规则即匹配成功
-        return containsMatchResult || exactMatchResult;
+        return matchStringFast(targetStr, matchStr, containsFlag(matchRules));
+    }
+
+    private static boolean containsFlag(String[] matchRules) {
+        for (String rule : matchRules) {
+            if (CONTAINS_FLAG.equals(rule)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchStringFast(String targetStr, String matchStr, boolean enableContainsMatch) {
+        return targetStr.equals(matchStr) || (enableContainsMatch && targetStr.contains(matchStr));
     }
 
     /**
@@ -75,69 +86,77 @@ public class FilterUtils {
             return false;
         }
 
-        // NBT 规则：@nbt:<base64url(JSON)> 携带方块状态条件，先校验状态再按 blockMatcher 继续匹配名称
+        CompiledFilter compiled = getCompiledFilter(expectedName);
         if (targetObj instanceof BlockState blockState) {
-            BlockNbtRule nbtRule = BlockNbtRule.parse(expectedName);
-            if (nbtRule.hasConditions()) {
-                if (!nbtRule.matchesState(blockState)) {
-                    return false;
-                }
-                if (!nbtRule.blockMatcher().isBlank()) {
-                    expectedName = nbtRule.blockMatcher();
-                }
+            BlockNbtRule nbtRule = compiled.nbtRule();
+            if (nbtRule != null && nbtRule.hasConditions() && !nbtRule.matchesState(blockState)) {
+                return false;
             }
         }
 
-        // 解析期望名称和匹配规则（逗号分隔，第一个是名称，后续是规则）
-        ParsedFilter parsedFilter = parseExpectedName(expectedName);
-        String coreName = parsedFilter.coreName();
-        String[] matchRules = parsedFilter.matchRules();
+        String coreName = compiled.coreName();
+        if (coreName.isEmpty()) {
+            return false;
+        }
 
         // 获取目标对象的核心标识（注册表名称）
         String targetRegistryName = getTargetRegistryName(targetObj);
         if (targetRegistryName == null) {
             return false;
         }
-        if (coreName.isEmpty()) {
-            return false;
-        }
 
+        boolean enableContains = compiled.enableContainsMatch();
         if (targetObj instanceof BlockState blockState) {
-            ParsedBlockStateFilter stateFilter = parseBlockStateFilter(coreName);
+            ParsedBlockStateFilter stateFilter = compiled.stateFilter();
             if (stateFilter != null) {
-                return matchBlockStateFilter(blockState, stateFilter, matchRules);
+                return matchBlockStateFilter(blockState, stateFilter, enableContains);
             }
         }
 
         // 优先匹配标签（如果期望名称以#开头）
-        if (coreName.startsWith(String.valueOf(TAG_PREFIX))) {
-            String tagName = coreName.substring(1);
+        if (compiled.isTag()) {
+            String tagName = compiled.tagName();
             // 拆分处理Block和Item的标签，避免泛型转换错误
             if (targetObj instanceof BlockState blockState) {
-                return matchBlockTag(blockState, tagName, matchRules);
+                return matchBlockTag(blockState, tagName, enableContains);
             } else if (targetObj instanceof ItemStack itemStack) {
-                return matchItemTag(itemStack, tagName, matchRules);
+                return matchItemTag(itemStack, tagName, enableContains);
             }
             return false;
         }
 
-        // 匹配中文名称、拼音、注册表名称
-        String targetDisplayName = getTargetDisplayName(targetObj);
-        if (targetDisplayName == null) {
-            return false;
+        return matchPlainName(coreName, targetObj, targetRegistryName, enableContains);
+    }
+
+    private static CompiledFilter getCompiledFilter(String expectedName) {
+        CompiledFilter cached = COMPILED_FILTER_CACHE.get(expectedName);
+        if (cached != null) {
+            return cached;
         }
+        CompiledFilter built = compileFilter(expectedName);
+        if (COMPILED_FILTER_CACHE.size() >= MAX_FILTER_CACHE_SIZE) {
+            COMPILED_FILTER_CACHE.clear();
+        }
+        COMPILED_FILTER_CACHE.putIfAbsent(expectedName, built);
+        return built;
+    }
 
-        // 中文名称匹配
-        boolean displayNameMatch = matchString(targetDisplayName, coreName, matchRules);
-        // 拼音匹配
-        boolean pinyinMatch = PinYinSearchUtils.getPinYin(targetDisplayName)
-                .stream()
-                .anyMatch(pinyin -> matchString(pinyin, coreName, matchRules));
-        // 注册表名称匹配
-        boolean registryNameMatch = matchString(targetRegistryName, coreName, matchRules);
-
-        // 任一匹配成功即返回 true
-        return displayNameMatch || pinyinMatch || registryNameMatch;
+    private static CompiledFilter compileFilter(String rawExpectedName) {
+        BlockNbtRule nbtRule = null;
+        String effectiveName = rawExpectedName;
+        if (rawExpectedName.startsWith("@nbt:")) {
+            nbtRule = BlockNbtRule.parse(rawExpectedName);
+            if (nbtRule.hasConditions() && !nbtRule.blockMatcher().isBlank()) {
+                effectiveName = nbtRule.blockMatcher();
+            }
+        }
+        ParsedFilter parsedFilter = parseExpectedName(effectiveName);
+        String coreName = parsedFilter.coreName();
+        boolean enableContains = containsFlag(parsedFilter.matchRules());
+        ParsedBlockStateFilter stateFilter = coreName.isEmpty() ? null : parseBlockStateFilter(coreName);
+        boolean isTag = !coreName.isEmpty() && stateFilter == null && coreName.charAt(0) == TAG_PREFIX;
+        String tagName = isTag ? coreName.substring(1) : "";
+        return new CompiledFilter(nbtRule, coreName, enableContains, stateFilter, isTag, tagName);
     }
 
     private static ParsedFilter parseExpectedName(String expectedName) {
@@ -217,11 +236,12 @@ public class FilterUtils {
         return new ParsedBlockStateFilter(blockName, propertyFilters, true);
     }
 
-    private static boolean matchBlockStateFilter(BlockState blockState, ParsedBlockStateFilter stateFilter, String[] matchRules) {
+    private static boolean matchBlockStateFilter(BlockState blockState, ParsedBlockStateFilter stateFilter, boolean enableContainsMatch) {
         if (!stateFilter.valid()) {
             return false;
         }
-        if (!matchPlainName(stateFilter.blockName(), blockState, matchRules)) {
+        String registryName = getTargetRegistryName(blockState);
+        if (registryName == null || !matchPlainName(stateFilter.blockName(), blockState, registryName, enableContainsMatch)) {
             return false;
         }
 
@@ -235,20 +255,27 @@ public class FilterUtils {
         return true;
     }
 
-    private static boolean matchPlainName(String coreName, Object targetObj, String[] matchRules) {
+    private static boolean matchPlainName(String coreName, Object targetObj, String targetRegistryName, boolean enableContainsMatch) {
+        if (matchStringFast(targetRegistryName, coreName, enableContainsMatch)) {
+            return true;
+        }
         String targetDisplayName = getTargetDisplayName(targetObj);
-        String targetRegistryName = getTargetRegistryName(targetObj);
-        if (targetDisplayName == null || targetRegistryName == null) {
+        if (targetDisplayName == null) {
             return false;
         }
-
-        boolean displayNameMatch = matchString(targetDisplayName, coreName, matchRules);
-        boolean pinyinMatch = PinYinSearchUtils.getPinYin(targetDisplayName)
-                .stream()
-                .anyMatch(pinyin -> matchString(pinyin, coreName, matchRules));
-        boolean registryNameMatch = matchString(targetRegistryName, coreName, matchRules);
-
-        return displayNameMatch || pinyinMatch || registryNameMatch;
+        if (matchStringFast(targetDisplayName, coreName, enableContainsMatch)) {
+            return true;
+        }
+        if (coreName.indexOf(':') >= 0) {
+            return false;
+        }
+        List<String> pinyinList = PinYinSearchUtils.getPinYinCached(targetDisplayName);
+        for (int i = 0; i < pinyinList.size(); i++) {
+            if (matchStringFast(pinyinList.get(i), coreName, enableContainsMatch)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Property<?> findPropertyByName(BlockState blockState, String propertyName) {
@@ -274,9 +301,11 @@ public class FilterUtils {
      */
     private static String getTargetRegistryName(Object targetObj) {
         if (targetObj instanceof BlockState blockState) {
-            return BuiltInRegistries.BLOCK.getKey(blockState.getBlock()).toString();
+            return BLOCK_KEY_CACHE.computeIfAbsent(blockState.getBlock(),
+                    block -> BuiltInRegistries.BLOCK.getKey(block).toString());
         } else if (targetObj instanceof ItemStack itemStack) {
-            return BuiltInRegistries.ITEM.getKey(itemStack.getItem()).toString();
+            return ITEM_KEY_CACHE.computeIfAbsent(itemStack.getItem(),
+                    item -> BuiltInRegistries.ITEM.getKey(item).toString());
         }
         return null;
     }
@@ -296,7 +325,7 @@ public class FilterUtils {
     /**
      * 匹配方块的标签（类型安全，无泛型转换）
      */
-    private static boolean matchBlockTag(BlockState blockState, String tagName, String[] matchRules) {
+    private static boolean matchBlockTag(BlockState blockState, String tagName, boolean enableContainsMatch) {
         if (tagName.isEmpty()) {
             return false;
         }
@@ -305,13 +334,13 @@ public class FilterUtils {
         Stream<TagKey<Block>> blockTagStream = blockState.tags();
         return blockTagStream
                 .map(tag -> tag.location().toString())
-                .anyMatch(tagFullName -> matchString(tagFullName, tagName, matchRules));
+                .anyMatch(tagFullName -> matchStringFast(tagFullName, tagName, enableContainsMatch));
     }
 
     /**
      * 匹配物品的标签（类型安全，无泛型转换）
      */
-    private static boolean matchItemTag(ItemStack itemStack, String tagName, String[] matchRules) {
+    private static boolean matchItemTag(ItemStack itemStack, String tagName, boolean enableContainsMatch) {
         if (tagName.isEmpty()) {
             return false;
         }
@@ -319,7 +348,17 @@ public class FilterUtils {
         Stream<TagKey<Item>> itemTagStream = itemStack.tags();
         return itemTagStream
                 .map(tag -> tag.location().toString())
-                .anyMatch(tagFullName -> matchString(tagFullName, tagName, matchRules));
+                .anyMatch(tagFullName -> matchStringFast(tagFullName, tagName, enableContainsMatch));
+    }
+
+    private record CompiledFilter(
+            BlockNbtRule nbtRule,
+            String coreName,
+            boolean enableContainsMatch,
+            ParsedBlockStateFilter stateFilter,
+            boolean isTag,
+            String tagName
+    ) {
     }
 
     private record ParsedFilter(String coreName, String[] matchRules) {

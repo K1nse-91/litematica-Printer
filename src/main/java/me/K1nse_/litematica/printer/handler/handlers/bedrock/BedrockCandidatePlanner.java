@@ -1,5 +1,7 @@
 package me.K1nse_.litematica.printer.handler.handlers.bedrock;
 
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import me.K1nse_.litematica.printer.config.Configs;
 import me.K1nse_.litematica.printer.handler.scan.ScanCache;
 import me.K1nse_.litematica.printer.handler.scan.ScanIntent;
@@ -15,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Predicate;
 
 public final class BedrockCandidatePlanner {
     private static final Direction[] NEIGHBOR_DIRECTIONS = Direction.values();
@@ -59,6 +62,7 @@ public final class BedrockCandidatePlanner {
 
     private CandidateShard collectCandidateShard(PrinterBox sourceBox, ClientLevel level, LocalPlayer player, int scanGuardLimit) {
         int scanLimit = this.getCandidateScanLimit(scanGuardLimit);
+        Predicate<BlockPos> selectionRangePredicate = LitematicaUtils.createSelection1RangePredicate();
         Iterator<BlockPos> iterator = ScanCache.INSTANCE.iterable(
                 "bedrock",
                 sourceBox,
@@ -67,7 +71,7 @@ public final class BedrockCandidatePlanner {
                 player,
                 scanLimit,
                 ScanIntent.MINE,
-                pos -> this.passesCheapFilters(level, pos)
+                pos -> this.passesCheapFilters(level, pos, selectionRangePredicate)
         ).iterator();
         List<CandidateInfo> verticalCandidates = new ArrayList<>();
         List<CandidateInfo> sideCandidates = new ArrayList<>();
@@ -109,11 +113,11 @@ public final class BedrockCandidatePlanner {
     /**
      * 廉价过滤:仅做范围/目标方块/冷却判断,不触碰 layout 与火把探测等重型逻辑。不计入建模预算。
      */
-    private boolean passesCheapFilters(ClientLevel level, BlockPos pos) {
+    private boolean passesCheapFilters(ClientLevel level, BlockPos pos, Predicate<BlockPos> selectionRangePredicate) {
         if (pos == null || !BedrockEnvironment.canInteract(pos)) {
             return false;
         }
-        if (!LitematicaUtils.isWithinSelection1ModeRange(pos)) {
+        if (!selectionRangePredicate.test(pos)) {
             return false;
         }
         if (!BedrockTargetBlocks.isTargetBlock(level.getBlockState(pos))) {
@@ -194,50 +198,57 @@ public final class BedrockCandidatePlanner {
             return List.of();
         }
         List<CandidateInfo> selected = new ArrayList<>(limit);
+        List<CandidateInfo> selectedWithLayout = new ArrayList<>(limit);
+        LongSet occupiedStructural = new LongOpenHashSet(limit * 4);
+        LongSet occupiedAll = new LongOpenHashSet(limit * 6);
+
         for (CandidateInfo candidate : candidates) {
             if (selected.size() >= limit) {
                 break;
             }
-            if (conflictsWithSelected(candidate, selected)) {
+            if (candidate.layout() == null) {
+                selected.add(candidate);
+                continue;
+            }
+            if (containsAnyPos(occupiedAll, candidate.structuralPositions())
+                    || containsAnyPos(occupiedStructural, candidate.powerReservationPositions())
+                    || conflictsWithSelectedTorch(candidate, selectedWithLayout)) {
                 continue;
             }
             selected.add(candidate);
+            selectedWithLayout.add(candidate);
+            addAllPos(occupiedStructural, candidate.structuralPositions());
+            addAllPos(occupiedAll, candidate.structuralPositions());
+            addAllPos(occupiedAll, candidate.powerReservationPositions());
         }
         return selected;
     }
 
-    private static boolean conflictsWithSelected(CandidateInfo candidate, List<CandidateInfo> selected) {
-        for (CandidateInfo existing : selected) {
-            if (candidatesConflict(candidate, existing)) {
+    private static boolean containsAnyPos(LongSet set, List<BlockPos> positions) {
+        for (int i = 0; i < positions.size(); i++) {
+            if (set.contains(positions.get(i).asLong())) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean candidatesConflict(CandidateInfo left, CandidateInfo right) {
-        if (left.layout() == null || right.layout() == null) {
-            return false;
+    private static void addAllPos(LongSet set, List<BlockPos> positions) {
+        for (int i = 0; i < positions.size(); i++) {
+            set.add(positions.get(i).asLong());
         }
-        if (intersects(left.structuralPositions(), right.structuralPositions())
-                || intersects(left.structuralPositions(), right.powerReservationPositions())
-                || intersects(left.powerReservationPositions(), right.structuralPositions())) {
-            return true;
-        }
-        if (left.placement() != null && right.placement() != null
-                && sameTorchPlacement(left.placement(), right.placement())) {
-            return false;
-        }
-        return isTorchPoweredBy(left.layout().getPistonPos(), right.placement())
-                || isTorchPoweredBy(right.layout().getPistonPos(), left.placement());
     }
 
-    private static boolean intersects(Iterable<BlockPos> left, Iterable<BlockPos> right) {
-        for (BlockPos leftPos : left) {
-            for (BlockPos rightPos : right) {
-                if (leftPos.equals(rightPos)) {
-                    return true;
-                }
+    private static boolean conflictsWithSelectedTorch(CandidateInfo candidate, List<CandidateInfo> selectedWithLayout) {
+        for (int i = 0; i < selectedWithLayout.size(); i++) {
+            CandidateInfo existing = selectedWithLayout.get(i);
+            if (candidate.placement() != null && existing.placement() != null
+                    && sameTorchPlacement(candidate.placement(), existing.placement())) {
+                continue;
+            }
+            if (isTorchPoweredBy(candidate.layout().getPistonPos(), existing.placement())
+                    || isTorchPoweredBy(existing.layout().getPistonPos(), candidate.placement())) {
+                return true;
             }
         }
         return false;

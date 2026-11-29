@@ -149,7 +149,7 @@ public class MineHandler extends Module {
                 Iterable<BlockPos> minePositions = this.candidates.isEmpty()
                         ? this.getMineScanPositions(playerInteractionBox)
                         : List.of();
-                return () -> concatIterables(fillPositions, minePositions).iterator();
+                return concatIterables(fillPositions, minePositions);
             }
         }
         if (!this.candidates.isEmpty()) {
@@ -178,15 +178,21 @@ public class MineHandler extends Module {
         );
     }
 
-    private static List<BlockPos> concatIterables(Iterable<BlockPos> first, Iterable<BlockPos> second) {
-        List<BlockPos> merged = new ArrayList<>();
-        for (BlockPos pos : first) {
-            merged.add(pos);
-        }
-        for (BlockPos pos : second) {
-            merged.add(pos);
-        }
-        return merged;
+    private static Iterable<BlockPos> concatIterables(Iterable<BlockPos> first, Iterable<BlockPos> second) {
+        return () -> new java.util.Iterator<>() {
+            private final java.util.Iterator<BlockPos> firstIt = first.iterator();
+            private final java.util.Iterator<BlockPos> secondIt = second.iterator();
+
+            @Override
+            public boolean hasNext() {
+                return this.firstIt.hasNext() || this.secondIt.hasNext();
+            }
+
+            @Override
+            public BlockPos next() {
+                return this.firstIt.hasNext() ? this.firstIt.next() : this.secondIt.next();
+            }
+        };
     }
 
     @Override

@@ -167,7 +167,8 @@ public final class HudStatsManager {
     }
 
     private void flushConfirmedPrintPlacements(Minecraft client, long now, int maxChecks) {
-        for (int checked = 0; checked < maxChecks && !this.pendingPrintStates.isEmpty(); checked++) {
+        int checks = Math.min(maxChecks, this.pendingPrintStates.size());
+        for (int checked = 0; checked < checks; checked++) {
             Iterator<Map.Entry<BlockPos, PendingBlockState>> iterator = this.pendingPrintStates.entrySet().iterator();
             Map.Entry<BlockPos, PendingBlockState> entry = iterator.next();
             BlockPos pos = entry.getKey();
@@ -185,7 +186,8 @@ public final class HudStatsManager {
     }
 
     private void flushConfirmedMineClears(Minecraft client, long now, int maxChecks) {
-        for (int checked = 0; checked < maxChecks && !this.pendingMineTargets.isEmpty(); checked++) {
+        int checks = Math.min(maxChecks, this.pendingMineTargets.size());
+        for (int checked = 0; checked < checks; checked++) {
             Iterator<Map.Entry<BlockPos, Long>> iterator = this.pendingMineTargets.entrySet().iterator();
             Map.Entry<BlockPos, Long> entry = iterator.next();
             BlockPos pos = entry.getKey();
@@ -209,7 +211,8 @@ public final class HudStatsManager {
             Map<BlockPos, PendingStateChange> pendingTargets,
             int maxChecks
     ) {
-        for (int checked = 0; checked < maxChecks && !pendingTargets.isEmpty(); checked++) {
+        int checks = Math.min(maxChecks, pendingTargets.size());
+        for (int checked = 0; checked < checks; checked++) {
             Iterator<Map.Entry<BlockPos, PendingStateChange>> iterator = pendingTargets.entrySet().iterator();
             Map.Entry<BlockPos, PendingStateChange> entry = iterator.next();
             BlockPos pos = entry.getKey();

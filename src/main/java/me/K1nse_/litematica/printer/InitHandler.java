@@ -63,5 +63,8 @@ public class InitHandler implements IInitializationHandler {
         Core.LAG_CHECK.setValueChangeCallback(b -> ConfigUi.refresh());
         Core.RENDER_HUD.setValueChangeCallback(b -> ConfigUi.refresh());
         Configs.Placement.RTT_ADAPTIVE_INTERVAL.setValueChangeCallback(b -> ConfigUi.refresh());
+        //#if MC >= 260100
+        Special.CONTAINER_SCAN.setValueChangeCallback(b -> me.K1nse_.litematica.printer.containerscan.ContainerScanClient.onToggleChanged(b.getBooleanValue()));
+        //#endif
     }
 }

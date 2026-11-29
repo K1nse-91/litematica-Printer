@@ -144,6 +144,13 @@ public final class HandRestockShulkerCompat {
         pendingTargetInventorySlot = -1;
     }
 
+    public static void resetRuntime() {
+        clearPendingReturn();
+        java.util.Arrays.fill(prevSlots, ItemStack.EMPTY);
+        java.util.Arrays.fill(prevCraftGrid, ItemStack.EMPTY);
+        lastLocalDropTick = Long.MIN_VALUE;
+    }
+
     private static int countCraftGrid(LocalPlayer player, Item item) {
         AbstractContainerMenu menu = player.inventoryMenu;
         int count = 0;

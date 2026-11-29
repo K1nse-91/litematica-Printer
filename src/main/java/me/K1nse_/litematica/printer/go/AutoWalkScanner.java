@@ -239,9 +239,11 @@ public final class AutoWalkScanner {
                }
 
                this.sectionQueue.poll();
-               if (this.isChunkVisible(next.getX() >> 4, next.getZ() >> 4)
+               int sx = next.getX() >> 4;
+               int sz = next.getZ() >> 4;
+               if (this.isChunkVisible(sx, sz)
                   && this.visitedSections.add(sectionKey(next))
-                  && SchematicStateCache.INSTANCE.intersectsSchematic(next, next.offset(15, 15, 15))) {
+                  && SchematicStateCache.INSTANCE.intersectsSection(sx, next.getY() >> 4, sz)) {
                   this.cursorSection = next;
                   this.layerScanning = layer;
                   this.submitSection(level, next, layer);
@@ -262,9 +264,11 @@ public final class AutoWalkScanner {
    private boolean submitNextSerialSection(ClientLevel level) {
       while (!this.sectionQueue.isEmpty()) {
          BlockPos next = this.sectionQueue.poll();
-         if (this.isChunkVisible(next.getX() >> 4, next.getZ() >> 4)
+         int sx = next.getX() >> 4;
+         int sz = next.getZ() >> 4;
+         if (this.isChunkVisible(sx, sz)
             && this.visitedSections.add(sectionKey(next))
-            && SchematicStateCache.INSTANCE.intersectsSchematic(next, next.offset(15, 15, 15))) {
+            && SchematicStateCache.INSTANCE.intersectsSection(sx, next.getY() >> 4, sz)) {
             this.cursorSection = next;
             this.layerScanning = this.sectionLayer(next);
             this.submitSection(level, next, this.layerScanning);
@@ -279,6 +283,9 @@ public final class AutoWalkScanner {
       List<SchematicStateCache.RegionPlanEntry> plan = SchematicStateCache.INSTANCE.planSection(section);
       this.enqueueNeighbors(section);
       if (!plan.isEmpty()) {
+         if (!BlockStateUtils.isColumnLoaded(level, section.getX() >> 4, section.getZ() >> 4)) {
+            return;
+         }
          if (this.scanPool == null) {
             this.scanPool = Executors.newFixedThreadPool(SCAN_WORKER_COUNT, r -> {
                Thread t = new Thread(r, "litematica-printer-scan");
@@ -303,14 +310,12 @@ public final class AutoWalkScanner {
                            for (int x = entry.minX; x <= entry.maxX; x++) {
                               BlockState expected = entry.stateAt(x, y, z);
                               if (expected != null && !expected.isAir()) {
-                                 if (BlockStateUtils.isColumnLoaded(level, x >> 4, z >> 4)) {
-                                    BlockState current = level.getBlockState(pos.set(x, y, z));
-                                    if (!BlockMatchResult.isCorrect(expected, current)) {
-                                       result.positions.add(BlockPos.asLong(x, y, z));
-                                       result.expected.add(expected);
-                                    }
+                                 BlockState current = level.getBlockState(pos.set(x, y, z));
+                                 if (!BlockMatchResult.isCorrect(expected, current)) {
+                                    result.positions.add(BlockPos.asLong(x, y, z));
+                                    result.expected.add(expected);
                                  }
-                              } else if (scanExtras && expected != null && BlockStateUtils.isColumnLoaded(level, x >> 4, z >> 4)) {
+                              } else if (scanExtras && expected != null) {
                                  BlockState current = level.getBlockState(pos.set(x, y, z));
                                  if (!current.isAir() && !(current.getBlock() instanceof LiquidBlock)) {
                                     result.extraPositions.add(BlockPos.asLong(x, y, z));
@@ -430,7 +435,7 @@ public final class AutoWalkScanner {
          LongIterator extraList = this.areaCandidates.iterator();
 
          while (extraList.hasNext()) {
-            long key = (Long)extraList.next();
+            long key = extraList.nextLong();
             if (this.unreachableCooldown.get(key) <= now) {
                BlockPos pos = BlockPos.of(key);
                if (this.targetCompleted(pos)) {
@@ -504,7 +509,7 @@ public final class AutoWalkScanner {
       LongIterator i = this.areaExtraCandidates.iterator();
 
       while (i.hasNext()) {
-         long key = (Long)i.next();
+         long key = i.nextLong();
          BlockPos pos = BlockPos.of(key);
          if (level.getBlockState(pos).isAir()) {
             goneKeys.add(key);
@@ -741,9 +746,8 @@ public final class AutoWalkScanner {
             int ny = sy + d[1];
             int nz = sz + d[2];
             if (this.isChunkVisible(nx, nz)) {
-               BlockPos neighbor = new BlockPos(nx << 4, ny << 4, nz << 4);
-               if (SchematicStateCache.INSTANCE.intersectsSchematic(neighbor, neighbor.offset(15, 15, 15))) {
-                  this.sectionQueue.addLast(neighbor);
+               if (SchematicStateCache.INSTANCE.intersectsSection(nx, ny, nz)) {
+                  this.sectionQueue.addLast(new BlockPos(nx << 4, ny << 4, nz << 4));
                } else {
                   this.visitedSections.add(sectionKey(nx, ny, nz));
                }
