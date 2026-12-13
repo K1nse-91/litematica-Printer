@@ -1,0 +1,18 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "me.aleksilassila.litematica.printer.bedrock.mixin",
+  "compatibilityLevel": "${compatibility_level}",
+  "mixins": [
+  ],
+  "client": [
+    "ClientLevelMixin",
+    "LocalPlayerMixin",
+    "GameModeTickCounterMixin",
+    "MultiPlayerGameModeAccessor",
+    "MultiPlayerGameModeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

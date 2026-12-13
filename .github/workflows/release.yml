@@ -1,135 +1,99 @@
-name: release-version-set
+name: 发布
+
+# release: <默认> (release 标题)
+# dispatch (全部): 手动发布 $target_release_tag
+# dispatch (指定): 手动发布 $target_release_tag (子项目: $target_subproject)
+run-name: |-
+  ${{ github.event_name == 'workflow_dispatch' && format('手动发布 {0}', github.event.inputs.target_release_tag) || '发布' }}
 
 on:
+  release:
+    types:
+      - published
   workflow_dispatch:
     inputs:
+      target_subproject:
+        description: |-
+          要发布的 Minecraft 版本子项目名称，多个用 "," 分隔。
+          留空则发布所有子项目
+        type: string
+        required: false
+        default: ''
       target_release_tag:
-        description: Existing or new GitHub release tag
+        description: 要附加构建产物的 Git tag 标签
         type: string
         required: true
-      version_set:
-        description: Version set to release
-        type: choice
-        required: true
-        default: lts
-        options:
-          - lts
-          - archive
-          - all
 
 env:
   IS_THIS_RELEASE: true
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
-permissions:
-  contents: write
-
-concurrency:
-  group: ${{ github.workflow }}-${{ inputs.target_release_tag }}-${{ inputs.version_set }}
-  cancel-in-progress: false
 
 jobs:
-  plan:
-    runs-on: ubuntu-latest
-    outputs:
-      target_versions: ${{ steps.targets.outputs.target_versions }}
-      gradle_tasks: ${{ steps.targets.outputs.gradle_tasks }}
-    steps:
-      - id: targets
-        shell: bash
-        env:
-          VERSION_SET: ${{ inputs.version_set }}
-        run: |
-          if [ "$VERSION_SET" = "archive" ]; then
-            versions=("1.21.3" "1.21.1" "1.20.6" "1.20.4" "1.20.2" "1.20.1" "1.19.4" "1.18.2")
-          elif [ "$VERSION_SET" = "all" ]; then
-            versions=("26.2" "26.1" "1.21.11" "1.21.9" "1.21.6" "1.21.5" "1.21.4" "1.21.3" "1.21.1" "1.20.6" "1.20.4" "1.20.2" "1.20.1" "1.19.4" "1.18.2")
-          else
-            versions=("26.2" "26.1" "1.21.11" "1.21.9" "1.21.6" "1.21.5" "1.21.4")
-          fi
-
-          if [ "$VERSION_SET" = "all" ]; then
-            gradle_tasks=":fabricWrapper:build"
-          else
-            gradle_tasks=""
-            for version in "${versions[@]}"; do
-              gradle_tasks="${gradle_tasks} :${version}:build"
-            done
-            gradle_tasks="${gradle_tasks# }"
-          fi
-
-          target_versions="$(IFS=,; echo "${versions[*]}")"
-          echo "target_versions=${target_versions}" >> "$GITHUB_OUTPUT"
-          echo "gradle_tasks=${gradle_tasks}" >> "$GITHUB_OUTPUT"
-
-  release:
-    needs: plan
+  show_action_parameters:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-
-      - name: Validate gradle wrapper
-        uses: gradle/actions/wrapper-validation@v6
-
-      - name: Setup Java
-        uses: actions/setup-java@v5
-        with:
-          java-version: '25'
-          distribution: 'microsoft'
-
-      - name: Cache Gradle dependencies
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            ./.gradle
-            ./libs
-          key: ${{ runner.os }}-gradle-release-${{ inputs.version_set }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', '**/*.gradle.kts', '**/gradle.properties', 'buildSrc/**') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-release-${{ inputs.version_set }}-
-            ${{ runner.os }}-gradle-
-
-      - name: Make gradle wrapper executable
-        run: chmod +x ./gradlew
-
-      - name: Build ${{ inputs.version_set }} release set
-        shell: bash
-        env:
-          GRADLE_TASKS: ${{ needs.plan.outputs.gradle_tasks }}
-          TARGET_MC_VERSIONS: ${{ needs.plan.outputs.target_versions }}
+      - name: 显示操作参数
         run: |
-          ./gradlew $GRADLE_TASKS --stacktrace
+          cat <<EOF > $GITHUB_STEP_SUMMARY
+          ## 操作参数
+          - target_release_tag: \
+          \
+          EOF
 
-      - name: Collect release jars
-        shell: bash
-        env:
-          VERSION_SET: ${{ inputs.version_set }}
-          TARGET_MC_VERSIONS: ${{ needs.plan.outputs.target_versions }}
+  changelog:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_USERNAME: ${{ secrets.GH_USERNAME }}
+    steps:
+      - name: 检出完整仓库
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: 生成发布相关信息
+        id: release_info_for_changelog
         run: |
-          rm -rf release-artifacts
-          mkdir -p release-artifacts/version-jars
-
-          if [ "$VERSION_SET" = "all" ]; then
-            find fabricWrapper/build/libs -maxdepth 1 -type f -name "*.jar" ! -name "*-sources.jar" -exec cp {} release-artifacts/ \;
-            find fabricWrapper/build/libs/jars -maxdepth 1 -type f -name "*.jar" ! -name "*-sources.jar" -exec cp {} release-artifacts/version-jars/ \;
+          if [ $GITHUB_EVENT_NAME == 'release' ]
+          then
+              echo "tag_name=${{ github.ref_name }}" >> $GITHUB_OUTPUT
+          elif [ $GITHUB_EVENT_NAME == 'workflow_dispatch' ]
+          then
+              echo "tag_name=${{ github.event.inputs.target_release_tag }}" >> $GITHUB_OUTPUT
           else
-            IFS=',' read -ra versions <<< "$TARGET_MC_VERSIONS"
-            for version in "${versions[@]}"; do
-              if [ ! -d "versions/${version}/build/libs" ]; then
-                echo "Missing build output for ${version}" >&2
-                exit 1
-              fi
-              find "versions/${version}/build/libs" -maxdepth 1 -type f -name "*.jar" ! -name "*-sources.jar" -exec cp {} release-artifacts/version-jars/ \;
-            done
+              echo 未知 GitHub 事件类型 $GITHUB_EVENT_NAME
+              exit 1
           fi
 
-          find release-artifacts -type f -name "*.jar" -print | sort
+      - name: 安装 git-cliff
+        uses: taiki-e/install-action@git-cliff
 
-      - name: Upload jars to GitHub Release
+      - name: 生成更新日志
+        run: git-cliff --latest -o CHANGELOG.md
+
+      - name: 上传更新日志到 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.target_release_tag }}
-          files: release-artifacts/**/*.jar
+          tag_name: ${{ steps.release_info_for_changelog.outputs.tag_name }}
+          body_path: CHANGELOG.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # 验证输入的 release tag 是否有效
+  validate_release:
+    runs-on: ubuntu-latest
+    needs: changelog
+    steps:
+      - name: 获取 GitHub Release 信息
+        uses: cardinalby/git-get-release-action@1.2.5
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          tag: ${{ github.event.inputs.target_release_tag }}
+
+  build:
+    uses: ./.github/workflows/_step.release_build.yml
+    needs:
+      - validate_release
+    with:
+      release: true

@@ -1,5 +1,4 @@
 name: build
-
 on:
   push:
     paths-ignore: ['*.md']
@@ -8,15 +7,14 @@ on:
 
 env:
   IS_THIS_RELEASE: false
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    if: ${{ !contains(github.event.head_commit.message, 'SKIP') }}
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_USERNAME: ${{ secrets.GH_USERNAME }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -24,13 +22,13 @@ jobs:
       - name: Validate gradle wrapper
         uses: gradle/actions/wrapper-validation@v6
 
-      - name: Setup Java
+      - name: Setup jdk
         uses: actions/setup-java@v5
         with:
           java-version: '25'
-          distribution: 'microsoft'
+          distribution: 'temurin'
 
-      - name: Cache Gradle dependencies
+      - name: Cache Gradle dependencies (公共缓存)
         uses: actions/cache@v5
         with:
           path: |
@@ -38,34 +36,19 @@ jobs:
             ~/.gradle/wrapper
             ./.gradle
             ./libs
-          key: ${{ runner.os }}-gradle-common-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', '**/*.gradle.kts', '**/gradle.properties', 'buildSrc/**') }}
+          key: ${{ runner.os }}-gradle-common
           restore-keys: |
-            ${{ runner.os }}-gradle-common-
-            ${{ runner.os }}-gradle-
+            ${{ runner.os }}-gradle-common
 
       - name: Make gradle wrapper executable
         run: chmod +x ./gradlew
 
       - name: Build fabricWrapper subproject
-        run: ./gradlew :fabricWrapper:build --stacktrace
+        run: ./gradlew :fabricWrapper:build
 
-      - name: Delete wrapper sources jar
-        run: |
-          find fabricWrapper/build/libs/ -name "*-sources.jar" -delete
-
-      - name: Capture versionpack
+      - name: Capture build artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: versionpack
+          name: Artifacts
           path: fabricWrapper/build/libs/*.jar
-          if-no-files-found: error
-          retention-days: 1
           archive: false
-
-      - name: Capture standalone version JARs
-        uses: actions/upload-artifact@v7
-        with:
-          name: version-jars
-          path: fabricWrapper/build/libs/jars/
-          if-no-files-found: error
-          retention-days: 1

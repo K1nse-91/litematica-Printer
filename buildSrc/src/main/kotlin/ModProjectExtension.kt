@@ -1,7 +1,10 @@
+import org.gradle.api.Project
 import org.gradle.api.GradleException
 import org.gradle.api.JavaVersion
-import org.gradle.api.Project
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.TimeZone
 
 fun Project.propOrNull(key: String) = findProperty(key)
 fun Project.prop(key: String) = propOrNull(key) ?: throw GradleException("buildSrc: 属性 $key 未配置/值为空")
@@ -22,7 +25,8 @@ val Project.modId get() = propStr("mod_id")
 val Project.wrapperModId get() = "$modId-wrapper"
 val Project.modName get() = propStr("mod_name")
 val Project.modVersion get() = propStr("mod_version")
-val Project.modMavenGroup get() = propStr("mod_maven_group")
+val Project.modAuthor get() = propStr("mod_author")
+val Project.modMavenGroup get() = propStrOrNull("mod_maven_group") ?: ""
 val Project.modArchivesBaseName get() = propStr("mod_archives_base_name")
 
 val Project.modDescription get() = propStrOrNull("mod_description")
@@ -36,12 +40,10 @@ val Project.mcVersionInt get() = propStrOrNull("mcVersion")?.toIntOrNull() ?: -1
 val Project.fabricLoaderVersion get() = propStrOrNull("loader_version")
 val Project.fabricApiVersion get() = propStrOrNull("fabric_version")
 
-val Project.malilib get() = propStrOrNull("malilib")
-val Project.litematica get() = propStrOrNull("litematica")
+val Project.malilib get() = propStrOrNull("malilib_dependency")
+val Project.litematica get() = propStrOrNull("litematica_dependency")
 
 val Project.lombokVersion get() = propStr("lombok_version")
-val Project.githubRunNumber get() = System.getenv("GITHUB_RUN_NUMBER")?.takeIf { it.isNotBlank() }
-val Project.isReleaseWorkflow get() = System.getenv("IS_THIS_RELEASE")?.equals("true", ignoreCase = true) == true
 
 val Project.javaVersion
     get() = when {
@@ -53,40 +55,34 @@ val Project.javaVersion
     }
 val Project.mixinJavaVersion get() = "JAVA_${javaVersion}"
 
-/** 本地构建迭代计数：每次构建自增，用于版本号递增（CI 环境使用 GITHUB_RUN_NUMBER） */
-val Project.localBuildNumber: Int
-    get() {
-        val extra = rootProject.extensions.extraProperties
-        val cached = if (extra.has("litematica_printer_local_build")) extra.get("litematica_printer_local_build") as? Int else null
-        if (cached != null) return cached
-        val file = rootProject.file(".build-number")
-        val previous = if (file.exists()) (file.readText().trim().toIntOrNull() ?: 0) else 0
-        val next = previous + 1
-        file.writeText(next.toString())
-        extra.set("litematica_printer_local_build", next)
-        return next
-    }
+val Project.fullProjectVersion: String get() = getFullProjectVersion(modVersion)
 
-val Project.fullProjectVersion: String get() {
-    val buildNumber = githubRunNumber
+private fun getFullProjectVersion(modVersion: String): String {
+    val isRelease = System.getenv("IS_THIS_RELEASE")?.toBoolean() == true
+    val isCi = System.getenv("CI") == "true" || System.getenv("GITHUB_ACTIONS") == "true"
+
     return when {
-        buildNumber != null && isReleaseWorkflow -> "$modVersion-beta$buildNumber"
-        buildNumber != null -> "$modVersion-dev$buildNumber"
-        else -> "$modVersion-local.b$localBuildNumber"
-    }
-}
-
-private val Project.modVersionFlavorSuffix: String
-    get() = modVersion.substringAfter('-', "").let { if (it.isEmpty()) "" else "-$it" }
-
-val Project.artifactVersion: String get() {
-    val buildNumber = githubRunNumber
-    val baseVersion = mcVersion ?: modVersion.substringBefore('-')
-    val flavorSuffix = modVersionFlavorSuffix
-    return when {
-        buildNumber != null && isReleaseWorkflow -> "$baseVersion$flavorSuffix-beta$buildNumber"
-        buildNumber != null -> "$baseVersion$flavorSuffix-dev$buildNumber"
-        else -> "$baseVersion$flavorSuffix-local.b$localBuildNumber"
+        isRelease -> modVersion
+        isCi -> {
+            val time = SimpleDateFormat("yyMMdd")
+                .apply { timeZone = TimeZone.getTimeZone("GMT+08:00") }
+                .format(Date())
+                .toString()
+            val buildNumber = System.getenv("GITHUB_RUN_NUMBER")
+            val version = "$modVersion+$time"
+            if (!buildNumber.isNullOrEmpty() && buildNumber.all { it in '0'..'9' }) {
+                "$version.build.$buildNumber"
+            } else {
+                version
+            }
+        }
+        else -> {
+            val time = SimpleDateFormat("yyMMdd")
+                .apply { timeZone = TimeZone.getTimeZone("GMT+08:00") }
+                .format(Date())
+                .toString()
+            "$modVersion+$time"
+        }
     }
 }
 
@@ -95,6 +91,7 @@ val Project.placeholderProps: Map<String, Any?>
         "mod_id" to modId,
         "mod_wrapper_id" to wrapperModId,
         "mod_name" to modName,
+        "mod_author" to modAuthor,
         "mod_version" to fullProjectVersion,
         "mod_description" to modDescription,
         "mod_homepage" to modHomepage,

@@ -1,5 +1,6 @@
 # 构建工具缓存 (Gradle/Kotlin)
 **/.gradle/
+.gradle-user-home/
 .kotlin
 build.number
 gradle-app.setting
@@ -87,10 +88,7 @@ $RECYCLE.BIN/
 !.env.example
 
 *profile*
-.agents
 
-# �������
-build/
-**/build/
-fabricWrapper/build/
-
+# 本地临时检查/校验目录
+.aaachk*/
+.bldchk*/

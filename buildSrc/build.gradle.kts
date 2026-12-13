@@ -6,11 +6,10 @@ repositories {
     mavenLocal()
     mavenCentral()
     gradlePluginPortal()
-//    maven("https://maven.fabricmc.net")
 }
 
 kotlin {
-    jvmToolchain(25)
+    jvmToolchain(21)
 }
 
 gradlePlugin {

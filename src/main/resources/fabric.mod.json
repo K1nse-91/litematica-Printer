@@ -4,36 +4,31 @@
   "version": "${mod_version}",
   "icon": "assets/litematica-printer/icon.png",
   "name": "${mod_name}",
-  "description": "An extension for Litematica that adds the missing printer functionality.",
   "authors": [
-    "ZzYok"
+    "${mod_author}"
   ],
-  "contact": {
-    "website": "${mod_homepage}",
-    "homepage": "${mod_sources}",
-    "sources": "${mod_sources}"
-  },
   "license": "${mod_license}",
-  "environment": "client",
+  "environment": "*",
   "entrypoints": {
     "main": [
-      "me.K1nse_.litematica.printer.LitematicaPrinterMod"
+      "me.aleksilassila.litematica.printer.LitematicaPrinterMod"
     ],
     "client": [
-      "me.K1nse_.litematica.printer.LitematicaPrinterMod"
+      "me.aleksilassila.litematica.printer.LitematicaPrinterMod"
     ],
     "modmenu": [
-      "me.K1nse_.litematica.printer.config.ModMenu"
+      "me.aleksilassila.litematica.printer.config.ModMenu"
     ]
   },
   "mixins": [
-    "litematica-printer.mixins.json"
+    "litematica-printer.mixins.json",
+    "litematica-printer-bedrock.mixins.json"
   ],
   "depends": {
-    "fabricloader": ">=0.19.0",
     "minecraft": "${minecraft_dependency}",
     "malilib": ">=${malilib}",
-    "litematica": ">=${litematica}"
+    "litematica": ">=${litematica}",
+    "fabric-content-registries-v0": "*"
   },
   "custom": {
     "modmenu": {

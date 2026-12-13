@@ -1,0 +1,25 @@
+# 26.2 -> 26.3 映射。格式与其它 mapping-*.txt 一致：左列 26.2 名称，右列 26.3 名称。
+# 方法/字段改名必须带括号（缓存）形式，否则会被当成字段条目而解析失败。
+# --- 26.3：blaze3d GPU 抽象整体搬迁到 com.mojang.renderpearl.* ---
+com.mojang.blaze3d.buffers.GpuBufferSlice com.mojang.renderpearl.api.buffers.GpuBufferSlice
+com.mojang.blaze3d.buffers.GpuBuffer com.mojang.renderpearl.api.buffers.GpuBuffer
+com.mojang.blaze3d.pipeline.RenderPipeline com.mojang.renderpearl.api.pipeline.RenderPipeline
+com.mojang.blaze3d.textures.GpuTextureView com.mojang.renderpearl.api.textures.GpuTextureView
+com.mojang.blaze3d.textures.GpuTexture com.mojang.renderpearl.api.textures.GpuTexture
+com.mojang.blaze3d.textures.GpuSampler com.mojang.renderpearl.api.textures.GpuSampler
+com.mojang.blaze3d.textures.FilterMode com.mojang.renderpearl.api.textures.FilterMode
+com.mojang.blaze3d.systems.RenderPass com.mojang.renderpearl.api.commands.RenderPass
+com.mojang.blaze3d.systems.CommandEncoder com.mojang.renderpearl.api.commands.CommandEncoder
+com.mojang.blaze3d.systems.GpuDevice com.mojang.renderpearl.api.device.GpuDevice
+com.mojang.blaze3d.IndexType com.mojang.renderpearl.api.pipeline.IndexType
+com.mojang.blaze3d.PrimitiveTopology com.mojang.renderpearl.api.pipeline.PrimitiveTopology
+com.mojang.blaze3d.vertex.VertexFormat com.mojang.renderpearl.api.vertex.VertexFormat
+# --- 26.3：其它改名 ---
+net.minecraft.client.renderer.DynamicUniforms net.minecraft.client.renderer.DynamicGpuData
+net.minecraft.world.level.block.RedStoneWireBlock net.minecraft.world.level.block.RedstoneWireBlock
+# --- 26.3：malilib 0.30.1 包结构调整 ---
+fi.dy.masa.malilib.util.IntBoundingBox fi.dy.masa.malilib.util.position.IntBoundingBox
+fi.dy.masa.malilib.util.KeyCodes fi.dy.masa.malilib.util.input.KeyCodes
+fi.dy.masa.malilib.util.FileRenamer fi.dy.masa.malilib.util.file_ops.FileRenamer
+# --- 26.3：malilib 0.30.1 成员改名（IntBoundingBox.containsPos(BlockPos) -> contains(Vec3i)） ---
+fi.dy.masa.malilib.util.IntBoundingBox containsPos() contains()
