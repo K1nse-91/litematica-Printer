@@ -10,8 +10,11 @@ final class IslandParticles {
             burst(g,x,y,scale,now,IslandAdvisor.petAt,5);
             if(IslandAdvisor.recent(now,IslandPlay.dizzy,2.5))
                 orbit(g,x,y,scale,(now-IslandPlay.dizzy)*1e-9f);
-            else if(IslandPlay.food(now)>=0)
-                crumbs(g,x,y+3*scale,scale,(now-IslandPlay.feed)*1e-9f);
+        }
+        if(!IslandPlay.blockingMeal() && !IslandAdvisor.recent(now,IslandPlay.dizzy,2.5) && IslandPlay.biting(now)){
+            boolean shared=IslandPlay.meal(now)!=null;
+            long start=shared?IslandPlay.mealStart:IslandPlay.feed;
+            crumbs(g,x,y+3*scale,scale,(now-start)*1e-9f,shared,IslandPlay.lift(now));
         }
         burst(g,x,y,scale,now,IslandAdvisor.completion,18);
         burst(g,x,y,scale,now,IslandAdvisor.stars,9);
@@ -34,20 +37,21 @@ final class IslandParticles {
             }finally{p.popMatrix();}
         }
     }
-    private static void crumbs(GuiGraphicsExtractor g,float x,float y,float scale,float t){
-        int rgb=switch(IslandPlay.snack){
+    private static void crumbs(GuiGraphicsExtractor g,float x,float y,float scale,float t,boolean shared,float lift){
+        int rgb=shared?0xffdfa6:switch(IslandPlay.snack){
             case 0 -> 0xe5a455;
             case 1 -> 0xffda36;
             case 2 -> 0xff4364;
             default -> 0xffe0db;
         };
         var p=g.pose();
-        for(int i=0;i<8;i++){
+        for(int i=0;i<(shared?4:8);i++){
             boolean heart=i>=6;
             float age=t-(heart?(i-6)*.8f:i*.28f);
+            if(shared)age%=1.12f;
             float u=age/(heart?1.1f:.5f);
             if(u<0 || u>1)continue;
-            int alpha=Math.round(255*(1-u))<<24;
+            int alpha=Math.round((shared?155:255)*lift*(1-u))<<24;
             float side=(i%2==0?-1:1)*(2+u*(heart?9:5));
             p.pushMatrix();
             try{

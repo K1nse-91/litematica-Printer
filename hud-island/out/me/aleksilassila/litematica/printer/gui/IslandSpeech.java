@@ -11,7 +11,28 @@ final class IslandSpeech {
     private static final String PREFIX="litematica_printer.gui.hud.mascot.";
     private static String tr(String k,Object... args){return MessageUtils.translatable(PREFIX+k,args).getString();}
     private static int color(int rgb,double a){return (Math.clamp((int)(255*a),0,255)<<24)|rgb;}
-    static void draw(GuiGraphicsExtractor graphics,int sw,int sh,float cx,float y,float scale,long now,
+    private static int side;
+    private static float slide;
+    private static long lastDraw;
+
+    static void releaseSide(){side=0;}
+
+    static float bubbleX(float cx,float headTopY,float scale,float width,int sw,long now){
+        float right=Math.max(3f,sw-width-3);
+        float center=Math.clamp(cx-width*.5f,3f,right);
+        double dt=Math.clamp((now-lastDraw)*1e-9,0,.1);
+        if(lastDraw==0 || now-lastDraw>250000000L)slide=0;
+        lastDraw=now;
+        if(!IslandPlay.held)side=0;
+        else if(side==0 && IslandPlay.height>0 && headTopY<26*scale)
+            side=cx<=sw*.5f?1:-1;
+        slide+=(side-slide)*(float)(1-Math.exp(-dt*18));
+        if(Math.abs(slide)<.001f && side==0)slide=0;
+        float edge=Math.clamp(slide>0?cx+13*scale:cx-width-13*scale,3f,right);
+        return center+Math.abs(slide)*(edge-center);
+    }
+
+    static void draw(GuiGraphicsExtractor graphics,int sw,int sh,float cx,float y,float headTopY,float scale,long now,
                      long age,int index,long minutes,float daze,float sleep,IslandAdvisor.Cue cue) {
         var ctx=GuiContext.fromGuiGraphics(graphics);
         var f=ctx.fontRenderer();
@@ -59,15 +80,11 @@ final class IslandSpeech {
         }
         int w=16;
         for(String s:parts)w+=f.width(s);
-        float s=Math.min(Math.min(scale,1.25f),(sw-8f)/w)*(float)(.9+.1*alpha);
+        float s=Math.min(Math.min(scale,1.25f),(sw-8f)/w);
         if(s<=0)return;
-        float x=Math.clamp(cue!=null?cx-s*w/2:cx+12*scale,3f,Math.max(3f,sw-w*s-3));
-        float top=cue!=null?Math.max(1,y-59*scale):Math.max(1,y-29*scale);
-        if(cue!=null && y<54*scale && !reminder) {
-            // Move the bubble to the free side when a lift brings the hat up to the screen edge.
-            if(cx+(13+w)*s<sw-3)x=cx+13*s;
-            else if(cx-(13+w)*s>3)x=cx-(13+w)*s;
-        }
+        float x=cue!=null?bubbleX(cx,headTopY,scale,w*s,sw,now)
+                :Math.clamp(cx+12*scale,3f,Math.max(3f,sw-w*s-3));
+        float top=cue!=null?Math.max(2f,headTopY-24f*s):Math.max(2f,headTopY-15f*s);
         matrix.pushMatrix();
         try {
             matrix.translate(x,top+(float)(1+Math.sin(t*3))*s);

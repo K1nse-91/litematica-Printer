@@ -1,6 +1,8 @@
 package me.aleksilassila.litematica.printer.gui;
 
 import java.util.Arrays;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemUseAnimation;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
@@ -15,7 +17,10 @@ final class IslandPlay {
     private static long craving;
     private static boolean shifted;
     private static float health=Float.NaN;
-    static boolean eating;
+    private static boolean eating;
+    private static ItemStack playerFood;
+    static long mealStart;
+    private static long mealEnd;
     static int snack;
     static float height,fall,swing,chew;
     static boolean held;
@@ -31,6 +36,9 @@ final class IslandPlay {
         Arrays.fill(taps,0);Arrays.fill(sneaks,0);
         dizzy=feed=spin=dance=fright=craving=0;
         shifted=eating=held=pendingDrop=false;
+        playerFood=null;
+        mealStart=mealEnd=0;
+        IslandSpeech.releaseSide();
         height=fall=swing=chew=0;
         rotation=turnEnd=turnFrom=turnAt=0;
         health=Float.NaN;
@@ -77,6 +85,7 @@ final class IslandPlay {
     static void drop(){
         if(held)pendingDrop=true;
         held=false;
+        IslandSpeech.releaseSide();
         if(is(Kind.PET) && cue.key().startsWith("lift"))cue=null;
     }
     static void tick(LocalPlayer player,long now){
@@ -93,14 +102,45 @@ final class IslandPlay {
             fright=now;say("ouch",now,.9,0xff926e);
         }
         health=hp;
-        boolean food=player.isUsingItem() && player.getUseItem().has(DataComponents.FOOD);
+        var stack=player.getUseItem();
+        boolean food=player.isUsingItem() && !stack.isEmpty() && consumable(stack);
+        if(food){
+            if(!eating)mealStart=now;
+            if(playerFood==null || !ItemStack.matches(playerFood,stack))playerFood=stack.copy();
+        }else if(eating)mealEnd=now;
+        else if(now-mealEnd>=300000000L)playerFood=null;
         if(food && !eating && !recent(now,craving,35)
                 && offer(Kind.HUNGRY,"hungry",0,now,2700000000L,0xffd994))craving=now;
         eating=food;
     }
+    private static boolean consumable(ItemStack stack){
+        if(stack.has(DataComponents.FOOD))return true;
+        var action=stack.getUseAnimation();
+        return action==ItemUseAnimation.EAT || action==ItemUseAnimation.DRINK;
+    }
+
+    static ItemStack meal(long now){
+        return eating || now-mealEnd<300000000L ? playerFood : null;
+    }
+
+    static float lift(long now){
+        if(eating || meal(now)==null)return 1;
+        float t=Math.clamp((now-mealEnd)/300000000f,0,1);
+        return 1-t*t*(3-2*t);
+    }
+
+    static boolean blockingMeal(){
+        return is(Kind.ALERT) || is(Kind.DONE);
+    }
+
+    static boolean biting(long now){
+        return !blockingMeal() && !held && height<=.01f && !recent(now,dizzy,2.5)
+                && !recent(now,fright,.9) && (meal(now)!=null || food(now)>=0);
+    }
+
     static boolean busy(long now){
         return held||pendingDrop||height>.01f||recent(now,spin,.83)||recent(now,dizzy,2.5)
-                ||recent(now,feed,2)||recent(now,dance,2.5)||recent(now,fright,.9)||eating;
+                ||recent(now,feed,2)||recent(now,dance,2.5)||recent(now,fright,.9)||meal(now)!=null;
     }
     static void step(IslandRoam roam,float width,float dt,long now){
         force.step(dt);
@@ -132,7 +172,7 @@ final class IslandPlay {
             rotation=turnFrom+(turnEnd-turnFrom)*f;
             if(f>=1){rotation=turnEnd=turnFrom=0;turnAt=0;}
         }
-        chew=(float)Math.sin((now-feed)*1e-9*19);
+        chew=(float)Math.sin((meal(now)!=null?now:now-feed)*1e-9*19);
     }
     static float yaw(){return (float)rotation;}
     static boolean priority(){return cue!=null && cue.kind().ordinal()<Kind.PET.ordinal();}

@@ -16,34 +16,44 @@ public final class MascotItem {
     private static Object owner;
     private static ModelPart body,arm;
     private static boolean eating,slim,block;
-    private static float bite;
+    private static float bite,lift;
     private static ItemStack sample;
 
-    static void prepare(Object model,ModelPart root,ModelPart right,boolean narrow,PrintModeType mode,int snack,float chew){
-        owner=null;
-        if(mode==null && snack<0)return;
-        var mc=Minecraft.getInstance();
-        if(mc.player==null || mc.level==null)return;
-        eating=snack>=0;
-        Item item=eating?switch(snack){
+    static ItemStack snack(int index){
+        return sample(switch(index){
             case 0 -> Items.COOKIE;
             case 1 -> Items.GOLDEN_APPLE;
             case 2 -> Items.SWEET_BERRIES;
             default -> Items.CAKE;
-        }:switch(mode){
+        });
+    }
+
+    private static ItemStack sample(Item item){
+        if(sample==null || sample.getItem()!=item)sample=item.getDefaultInstance();
+        return sample;
+    }
+
+    static void prepare(Object model,ModelPart root,ModelPart right,boolean narrow,PrintModeType mode,
+                        ItemStack eatingStack,float chew,float raise){
+        owner=null;
+        eating=eatingStack!=null && !eatingStack.isEmpty();
+        if(!eating && mode==null)return;
+        var mc=Minecraft.getInstance();
+        if(mc.player==null || mc.level==null)return;
+        lift=raise;
+        ItemStack stack=eating?eatingStack:sample(switch(mode){
             case MINE -> Items.DIAMOND_PICKAXE;
             case TRENCH -> Items.DIAMOND_SHOVEL;
             case FILL -> Items.BRICKS;
             case FLUID -> Items.WATER_BUCKET;
             case BEDROCK -> Items.TNT;
             default -> Items.CRAFTING_TABLE;
-        };
-        if(sample==null || sample.getItem()!=item)sample=item.getDefaultInstance();
+        });
         state.clear();
-        mc.getItemModelResolver().updateForLiving(state,sample,
+        mc.getItemModelResolver().updateForLiving(state,stack,
                 eating?ItemDisplayContext.FIXED:ItemDisplayContext.THIRD_PERSON_RIGHT_HAND,mc.player);
         if(state.isEmpty())return;
-        owner=model;body=root;arm=right;slim=narrow;block=item instanceof BlockItem;bite=chew;
+        owner=model;body=root;arm=right;slim=narrow;block=stack.getItem() instanceof BlockItem;bite=chew;
     }
 
     public static void draw(Object model,PoseStack pose,SubmitNodeCollector submit){
@@ -52,9 +62,11 @@ public final class MascotItem {
         try {
             body.translateAndRotate(pose);
             if(eating){
-                pose.translate(0,(.1f-.85f*bite)/16,-6.4f/16);
+                float s=(block?.44f:.62f)*lift;
+                pose.translate(0,(-0.7f-1.1f*bite*lift+6.5f*(1-lift))/16f,-7.8f/16f);
                 pose.rotate(Axis.ZP.rotationDegrees(180));
-                pose.scale(.28f,.28f,.28f);
+                pose.rotate(Axis.XP.rotationDegrees(-14f+12f*bite*lift));
+                pose.scale(s,s,s);
             }else{
                 arm.translateAndRotate(pose);
                 // Same basis as ItemInHandLayer. Offset before rotating so -Z is sleeve-local.

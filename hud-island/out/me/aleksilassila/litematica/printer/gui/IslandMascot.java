@@ -219,12 +219,28 @@ final class IslandMascot {
         return isEnabled() ? 76f : (float) NORMAL_TOP_PX;
     }
 
+    private static float hatBrimPx() {
+        return switch (hat) {
+            case NONE -> 0f;
+            case BUNNY_EARS, WITCH_HAT, SANTA_HAT -> 7.0f;
+            case HALO, DEVIL_HORNS, FROG_HAT, SPROUT -> 4.8f;
+            default -> 3.5f;
+        };
+    }
+
+    private static float steadyHeadTopPx() {
+        float upright = peekWeight * 12.5f + sitWeight * 16.0f + waveWeight * 27.0f + hatBrimPx();
+        return upright * (1f - sleep) + 17.5f * sleep + fly * 5.0f;
+    }
+
     static float currentTopPx() {
         if (!isEnabled()) {
             return NORMAL_TOP_PX;
         }
         float normal=peekWeight * PEEK_TOP_PX + sitWeight * SIT_TOP_PX + waveWeight * WAVE_TOP_PX;
-        float base=normal+(39-normal)*sleep+fly*7+noticeAlpha*17+rainLift;
+        float base=normal+(39-normal)*sleep+fly*7+rainLift;
+        float need = steadyHeadTopPx() + 27.0f;
+        base += noticeAlpha * Math.max(0f, need - base);
         // Preserve headroom for the tallest hats only at the very top of a lift.
         return Math.max(base,37*waveWeight+IslandPlay.height);
     }
@@ -286,11 +302,13 @@ final class IslandMascot {
         boolean tap=IslandAdvisor.is(IslandAdvisor.Kind.PET);
         boolean respond=priority || social || tap || IslandAdvisor.is(IslandAdvisor.Kind.WELCOME);
         boolean lifted=IslandPlay.held || IslandPlay.height>.01f;
-        if(priority || IslandAdvisor.is(IslandAdvisor.Kind.WELCOME))target=Pose.WAVE;
+        boolean mealActive=IslandPlay.biting(now) && IslandPlay.meal(now)!=null;
+        if(mealActive && !IslandPlay.blockingMeal())target=Pose.SIT;
+        else if(priority || IslandAdvisor.is(IslandAdvisor.Kind.WELCOME))target=Pose.WAVE;
         else if(social || tap){
             if(lifted || IslandAdvisor.recent(now,IslandPlay.dance,2.5))target=Pose.WAVE;
             else if(target==Pose.SLEEP || target==Pose.FLY || target==Pose.DAZE)target=Pose.SIT;
-            else if(IslandPlay.food(now)>=0 || IslandPlay.eating)target=Pose.SIT;
+            else if(IslandPlay.biting(now))target=Pose.SIT;
         }
         boolean home=target==Pose.SLEEP;
         frameTime=(float)dt;
@@ -308,8 +326,8 @@ final class IslandMascot {
         fly+=((target==Pose.FLY?1:0)-fly)*alpha;
         daze+=((target==Pose.DAZE?1:0)-daze)*alpha;
         bubble+=((target==Pose.DAZE?1:0)-bubble)*alpha;
-        // Local interactions must not move the capsule out from under the cursor.
-        noticeAlpha+=((cue!=null && !tap?1:0)-noticeAlpha)*alpha;
+        // Reserve the same headroom for every cue, including pet and snack reactions.
+        noticeAlpha+=((cue!=null?1:0)-noticeAlpha)*alpha;
         peekWeight += ((target == Pose.PEEK ? 1.0F : 0.0F) - peekWeight) * alpha;
         sitWeight += (((target == Pose.SIT || target==Pose.DAZE) ? 1.0F : 0.0F) - sitWeight) * alpha;
         waveWeight += (((target == Pose.WAVE || target==Pose.WALK || target==Pose.FLY || target==Pose.SLEEP) ? 1.0F : 0.0F) - waveWeight) * alpha;
@@ -450,9 +468,10 @@ final class IslandMascot {
         float faceY=islandTopYFloat+(preparedYAnchor*MODEL_SCALE_BASE+preparedPixelOffset-23)*islandScale;
         IslandParticles.draw(g,centerXFloat,faceY,islandScale,now);
         islandTopYFloat+=playOffset*islandScale;
+        float headTopY=islandTopYFloat-steadyHeadTopPx()*islandScale;
         if (cue!=null || bubble>.02f || sleep>.8f) {
             long start=wasPreview?demo:timer.notice;
-            IslandSpeech.draw(g,sw,sh,centerXFloat,islandTopYFloat,islandScale,now,now-start,
+            IslandSpeech.draw(g,sw,sh,centerXFloat,islandTopYFloat,headTopY,islandScale,now,now-start,
                 wasPreview?Math.max(0,demoIndex):timer.index,wasPreview?10:timer.minutes(),bubble,sleep,cue);
         }
         if (waveWeight > 0.35F && sleep+fly+roam.walk+interaction<.1f) {
@@ -682,7 +701,7 @@ final class IslandMascot {
         r.rightLeg.xRot-=kick;
         r.body.zRot+=kick*.09f;
         playOffset+=force.squash.get()*3.2f;
-        if(IslandPlay.priority())return;
+        if(IslandPlay.priority() && !IslandPlay.biting(now))return;
         preparedRotY=preparedRotY*(1-interaction)+IslandPlay.yaw();
         playOffset-=IslandPlay.height;
         if(IslandPlay.held || IslandPlay.height>.01f){
@@ -704,14 +723,17 @@ final class IslandMascot {
             r.head.y+=1.2f;r.head.xRot+=.22f;
             r.leftArm.xRot=r.rightArm.xRot=-2.06f;
             r.leftArm.yRot=.32f;r.rightArm.yRot=-.32f;
-        }else if(IslandPlay.food(now)>=0 || IslandPlay.eating){
-            boolean feed=IslandPlay.food(now)>=0;
-            float chew=IslandPlay.chew;
-            r.head.xRot+=.2f+.13f*chew;
-            r.body.xRot+=.12f;
-            r.leftArm.xRot=r.rightArm.xRot=(feed?-1.85f:-1.37f)+.09f*chew;
-            r.leftArm.zRot=r.rightArm.zRot=0;
-            r.leftArm.yRot=.46f+.06f*chew;r.rightArm.yRot=-r.leftArm.yRot;
+        }else if(IslandPlay.biting(now)){
+            float lift=IslandPlay.lift(now),chew=IslandPlay.chew;
+            r.head.xRot+=(.2f+.13f*chew)*lift;
+            r.body.xRot+=.12f*lift;
+            float reach=-1.72f+.11f*chew;
+            r.leftArm.xRot+=(reach-r.leftArm.xRot)*lift;
+            r.rightArm.xRot+=(reach-r.rightArm.xRot)*lift;
+            r.leftArm.zRot*=1-lift;
+            r.rightArm.zRot*=1-lift;
+            r.leftArm.yRot=(.38f+.05f*chew)*lift;
+            r.rightArm.yRot=-r.leftArm.yRot;
         }else if(IslandAdvisor.recent(now,IslandPlay.dance,2.5)){
             double a=(now-IslandPlay.dance)*1e-9*14;
             float down=.5f-.5f*(float)Math.cos(a);
@@ -736,7 +758,12 @@ final class IslandMascot {
         rig.root.z-=dx*(float)Math.sin(yaw);
         MascotProps.bind(rig.model,rig.root,rig.head,hat,sleep,breathing);
         MascotProps.equip(rig.leftArm,umbrella,breathing);
-        MascotItem.prepare(rig.model,rig.root,rig.rightArm,preparedSlim,tool,IslandPlay.food(frameNow),IslandPlay.chew);
+        boolean biting=IslandPlay.biting(frameNow);
+        var eatingStack=biting?IslandPlay.meal(frameNow):null;
+        if(biting && eatingStack==null)
+            eatingStack=MascotItem.snack(IslandPlay.food(frameNow));
+        MascotItem.prepare(rig.model,rig.root,rig.rightArm,preparedSlim,tool,eatingStack,
+                IslandPlay.chew,IslandPlay.lift(frameNow));
     }
 
     // Keep the PIP framebuffer size fixed per screen/config scale so GPU textures are never reallocated mid-animation.
