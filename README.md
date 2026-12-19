@@ -8,7 +8,9 @@
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/K1nse-91/litematica-Printer/releases/latest) 下载 ZzYoK 版本。Minecraft 26.1.2、26.2、26.3 可使用三版本通用包，也可使用对应的单版本包。Minecraft 1.21.11 使用独立包。每个实例只安装一个打印机 JAR。
+**[工作灵动岛 V15 · 三版本通用包](https://github.com/K1nse-91/litematica-Printer/releases/tag/v1.0.0+261217-island.15)** 支持 Minecraft 26.1.2、26.2 和 26.3。V15 修复了玩偶探头互动时多出一对手的问题。[查看灵动岛补丁源码与构建说明](hud-island/)。
+
+Minecraft 1.21.11 和旧版单版本包见 [历史发布](https://github.com/K1nse-91/litematica-Printer/releases/tag/v1.0.0+261213)。请移除旧包，每个实例只保留一个打印机 JAR。
 
 ## 功能概览
 

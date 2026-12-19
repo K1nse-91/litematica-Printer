@@ -40,6 +40,8 @@ jobs:
           EOF
 
   changelog:
+    # Island releases ship separately built assets and curated notes.
+    if: ${{ github.event_name != 'release' || !contains(github.ref_name, '-island.') }}
     runs-on: ubuntu-latest
     continue-on-error: true
     env:
