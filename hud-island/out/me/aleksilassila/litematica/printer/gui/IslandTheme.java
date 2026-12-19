@@ -1,36 +1,22 @@
 package me.aleksilassila.litematica.printer.gui;
 
 import net.minecraft.resources.Identifier;
-import net.minecraft.client.Minecraft;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.level.LightLayer;
 
 enum IslandTheme {
-    CLASSIC("work_island"), DARK_GLASS("obsidian"), CLEAR_GLASS("crystal"), AUTO_GLASS("obsidian");
+    DARK_GLASS("obsidian"), CLEAR_GLASS("crystal");
 
-    final Identifier skin;
-    private static long last;
-    private static float light;
+    private final Identifier skin;
+
     IslandTheme(String texture) {
         skin=Identifier.fromNamespaceAndPath("litematica-printer","textures/gui/"+texture+".png");
     }
+
+    // Missing, retired and unrecognized preferences all use the default.
     static IslandTheme parse(String name) {
-        try { return valueOf(name); } catch (IllegalArgumentException ignored) { return CLASSIC; }
+        return CLEAR_GLASS.name().equals(name) ? CLEAR_GLASS : DARK_GLASS;
     }
-    IslandTheme next(){return values()[(ordinal()+1)%values().length];}
-    static void frame(long now){
-        var theme=IslandMascot.theme();
-        if(theme!=AUTO_GLASS){light=theme==CLEAR_GLASS?1:0;last=now;return;}
-        var mc=Minecraft.getInstance();
-        float target=0;
-        if(mc.level!=null && mc.player!=null && Level.OVERWORLD.equals(mc.level.dimension())
-                && !IslandTimer.night(mc.level.getDefaultClockTime())){
-            int sky=mc.level.getBrightness(LightLayer.SKY,mc.player.blockPosition().above());
-            target=Math.clamp((sky-4)/9f,0,1);
-        }
-        light+=(target-light)*(last==0?1:1-(float)Math.exp(-Math.clamp(now-last,0L,100000000L)*4e-9));
-        last=now;
-    }
-    float clarity(){return this==AUTO_GLASS?light:this==CLEAR_GLASS?1:0;}
-    Identifier atlas(){return clarity()>.5f?CLEAR_GLASS.skin:DARK_GLASS.skin;}
+
+    IslandTheme next(){return this==DARK_GLASS ? CLEAR_GLASS : DARK_GLASS;}
+    float clarity(){return this==CLEAR_GLASS ? 1f : 0f;}
+    Identifier atlas(){return skin;}
 }

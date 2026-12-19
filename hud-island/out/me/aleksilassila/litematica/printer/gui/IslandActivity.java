@@ -56,11 +56,7 @@ final class IslandActivity {
             pose.pushMatrix();
             try{
                 pose.translate(bx,by);pose.scale(sc,sc);
-                if(!IslandGlass.draw(g,0,0,width,24,12,1,Math.min(1,spring))){
-                    Glass.rect(ctx,0,2,width,24,12,0x54060914);
-                    Glass.rect(ctx,0,0,width,24,12,0xf4101a29);
-                    Glass.ring(ctx,0,0,width,24,12,0x7283dfea);
-                }
+                IslandGlass.draw(g,0,0,width,24,12,1,Math.min(1,spring));
                 if(icon!=null)g.item(icon.getDefaultInstance(),5,4);
                 ctx.drawString(font,label,icon!=null?22:(width-font.width(label))/2,8,color,true);
             }finally{pose.popMatrix();}

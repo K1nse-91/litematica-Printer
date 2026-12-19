@@ -218,7 +218,7 @@ public final class PrinterHud {
          pose.scale(scale,scale);
          panel(ctx,w,26,0);
          if (badge.icon!=null) drawIcon(ctx,badge.icon);
-         ctx.drawString(font,badge.label,badge.icon==null?12:31,9,0xffd6e6f3,IslandMascot.theme()!=IslandTheme.CLASSIC);
+         ctx.drawString(font,badge.label,badge.icon==null?12:31,9,0xffd6e6f3,true);
       } finally { pose.popMatrix(); }
       IslandMascot.renderFront(g,sw,sh,centerX,fy,scale,now);
       int by=Math.round(fy);
@@ -244,20 +244,7 @@ public final class PrinterHud {
    }
 
    private static void panel(GuiContext ctx, int w, int h, double phase) {
-      if (IslandGlass.draw(ctx.getGuiGraphics(),0,0,w,h,Math.min(17,h/2),1,phase)) return;
-      var g = ctx.getGuiGraphics();
-      var pipeline = net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED;
-      int cap=Math.min(16,(h-1)/2);
-      for (int j=0;j<3;j++) {
-         int y = j==0 ? 0 : j==1 ? cap : h-cap;
-         int v = j==0 ? 0 : j==1 ? 64 : 80;
-         for (int i=0;i<3;i++) {
-            int x = i==0 ? 0 : i==1 ? 16 : w-16;
-            int u = i==0 ? 0 : i==1 ? 64 : 80;
-            g.blit(pipeline, SKIN, x,y,u,v, i==1?w-32:16, j==1?h-2*cap:cap,
-                  i==1?16:64, j==1?16:64, 176,144);
-         }
-      }
+      IslandGlass.draw(ctx.getGuiGraphics(),0,0,w,h,Math.min(17,h/2),1,phase);
    }
 
    // Samples are tick data. Keep interpolation and drawing at the frame rate.
@@ -461,7 +448,7 @@ public final class PrinterHud {
          }
          if (horizontal<1) {
             drawIcon(ctx,l.badge.icon);
-            ctx.drawString(font,l.badge.label,31,9,0xffd6e6f3,IslandMascot.theme()!=IslandTheme.CLASSIC);
+            ctx.drawString(font,l.badge.label,31,9,0xffd6e6f3,true);
          } else {
             for (Meter m:l.meters) {
                double f = smoothBar(m.mode,m.fraction,barDt,preview);
@@ -473,13 +460,13 @@ public final class PrinterHud {
                      Math.min(IslandMotion.ease((phase-.58)/.19),IslandMotion.ease((h-line.y-9)/5.0));
                if (reveal<.02) continue;
                int color=(line.color&0xffffff)|((int)Math.round(255*reveal)<<24);
-               ctx.drawString(font,line.text,line.x,line.y,color,IslandMascot.theme()!=IslandTheme.CLASSIC);
+               ctx.drawString(font,line.text,line.x,line.y,color,true);
             }
          }
          if (horizontal>=1 && !l.materials.isEmpty() && h>=l.headerY+12) {
             ctx.fill(12,l.headerY-4,w-12,l.headerY-3,0x27ffffff);
-            ctx.drawString(font,l.caption,12,l.headerY,AMBER,IslandMascot.theme()!=IslandTheme.CLASSIC);
-            if (!l.counter.isEmpty()) ctx.drawString(font,l.counter,l.counterX,l.headerY,0xffa4b0bf,IslandMascot.theme()!=IslandTheme.CLASSIC);
+            ctx.drawString(font,l.caption,12,l.headerY,AMBER,true);
+            if (!l.counter.isEmpty()) ctx.drawString(font,l.counter,l.counterX,l.headerY,0xffa4b0bf,true);
             double slide = pages>1 ? Math.max(0,1-(now-pageStart)/220_000_000.0) : 0;
             if (slide>0) pose.translate((float)(5*slide*slide*slide),0);
             for (int i=0;i<l.materials.size();i++) {
@@ -487,8 +474,8 @@ public final class PrinterHud {
                int line = l.headerY+12+18*i;
                if (line+18>h) break;
                g.item(item.icon,10,line);
-               ctx.drawString(font,item.name,30,line+4,0xfff3f6fb,IslandMascot.theme()!=IslandTheme.CLASSIC);
-               ctx.drawString(font,item.amount,item.amountX,line+4,AMBER,IslandMascot.theme()!=IslandTheme.CLASSIC);
+               ctx.drawString(font,item.name,30,line+4,0xfff3f6fb,true);
+               ctx.drawString(font,item.amount,item.amountX,line+4,AMBER,true);
             }
          }
       } finally {
@@ -541,9 +528,7 @@ public final class PrinterHud {
          try {
             pose.translate(x,y);
             pose.scale(fill/(float)width,1.0f);
-            if(IslandMascot.theme()==IslandTheme.CLASSIC)
-               g.blit(pipe,SKIN,0,0,148,108,width,3,24,6,176,144);
-            else g.blit(pipe,IslandMascot.theme().atlas(),0,0,0,160,width,3,256,16,256,192);
+            g.blit(pipe,IslandMascot.theme().atlas(),0,0,0,160,width,3,256,16,256,192);
             IslandActivity.glint(ctx,mode,width,dt);
          } finally {
             pose.popMatrix();

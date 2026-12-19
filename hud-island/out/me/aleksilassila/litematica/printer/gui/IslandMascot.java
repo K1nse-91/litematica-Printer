@@ -73,7 +73,7 @@ final class IslandMascot {
     static float center(float cx,float scale){return cx+roam.x*scale;}
 
     private static boolean preparedSlim;
-    private static IslandTheme theme=IslandTheme.CLASSIC;
+    private static IslandTheme theme=IslandTheme.DARK_GLASS;
     static IslandTheme theme(){ensureLoaded();return theme;}
     static void cycleTheme(){theme=theme().next();save();}
     static Hat hat(){ensureLoaded();return hat;}
@@ -101,6 +101,12 @@ final class IslandMascot {
     private static final long START_WAVE_NANOS = 2_400_000_000L;
     private static final long DONE_WAVE_NANOS = 3_000_000_000L;
     private static final long PREVIEW_CYCLE_NANOS = 3_500_000_000L;
+    private static final float SLEEP_PITCH=-14f;
+    private static final float SKIN_PIVOT=-1.0625f;
+    // GuiSkinRenderer translates the skin by -1.601 before the view pitch.
+    private static final float SLEEP_COS=(float)Math.cos(Math.toRadians(SLEEP_PITCH));
+    private static final float SLEEP_ANCHOR=1.6010001f*SLEEP_COS+SKIN_PIVOT*(1-SLEEP_COS)
+            -MascotProps.footProjection(SLEEP_PITCH)/16f;
     private static final float MODEL_SCALE_BASE = 13.5F;
     private static final float BOX_WIDTH_BASE = 76.0F;
     private static final float BOX_HEIGHT_BASE = 90.0F;
@@ -218,7 +224,7 @@ final class IslandMascot {
             return NORMAL_TOP_PX;
         }
         float normal=peekWeight * PEEK_TOP_PX + sitWeight * SIT_TOP_PX + waveWeight * WAVE_TOP_PX;
-        float base=normal+(34-normal)*sleep+fly*7+noticeAlpha*17+rainLift;
+        float base=normal+(39-normal)*sleep+fly*7+noticeAlpha*17+rainLift;
         // Preserve headroom for the tallest hats only at the very top of a lift.
         return Math.max(base,37*waveWeight+IslandPlay.height);
     }
@@ -237,7 +243,6 @@ final class IslandMascot {
 
     static void prepare(long now, boolean working, boolean completed, boolean preview,float width) {
         frameNow=now;
-        IslandTheme.frame(now);
         IslandTouch.begin(preview,now);
         ensureLoaded();
         preparedVisible = false;
@@ -363,7 +368,7 @@ final class IslandMascot {
         }
         applyVerticalPlacement(preparedRig, box, islandTopYFloat, islandScale, modelScale);
         g.enableScissor(box[0], 0, box[2], clipBottom);
-        g.skin(preparedRig.model, preparedTexture, modelScale, preparedRotX, preparedRotY, -1.0625F,
+        g.skin(preparedRig.model, preparedTexture, modelScale, preparedRotX, preparedRotY, SKIN_PIVOT,
                 box[0], box[1], box[2], box[3]);
         g.disableScissor();
         g.nextStratum();
@@ -395,7 +400,7 @@ final class IslandMascot {
             case HALO,DEVIL_HORNS,FROG_HAT,SPROUT -> 5;
             default -> 3.5f;
         };
-        float top=(26.9f-preparedYAnchor*MODEL_SCALE_BASE-preparedPixelOffset+brim)*(1-sleep)+14*sleep;
+        float top=(26.9f-preparedYAnchor*MODEL_SCALE_BASE-preparedPixelOffset+brim)*(1-sleep)+18*sleep;
         float bottom=frontDraw?8*sitWeight+2*waveWeight+playOffset:1;
         IslandTouch.head(screenX-6*sleep*islandScale,islandTopYFloat-top*islandScale,
                 islandTopYFloat+bottom*islandScale,islandScale,7+7*sleep,roam.x,frameTime);
@@ -434,7 +439,7 @@ final class IslandMascot {
         }
         applyVerticalPlacement(preparedRig, box, islandTopYFloat, islandScale, modelScale);
         g.nextStratum();
-        g.skin(preparedRig.model, preparedTexture, modelScale, preparedRotX, preparedRotY, -1.0625F,
+        g.skin(preparedRig.model, preparedTexture, modelScale, preparedRotX, preparedRotY, SKIN_PIVOT,
                 box[0], box[1], box[2], box[3]);
         g.nextStratum();
         effects(g,sw,sh,centerXFloat,islandTopYFloat,islandScale,now);
@@ -581,17 +586,9 @@ final class IslandMascot {
         rig.rightArm.xRot*=1-fly;
         rig.root.xRot=-.32f*fly;
         preparedPixelOffset+=fly*(-4f+1.6f*(float)Math.sin(t*3)-offsetPx);
-        rig.root.zRot=-1.5707963f*sleep;
-        rig.root.x=-8*sleep;
         rig.leftArm.zRot*=1-sleep;
         rig.rightArm.zRot*=1-sleep;
-        rig.head.xRot-=.22f*sleep;
-        rig.head.yRot-=.35f*sleep;
-        preparedRotY*=1-sleep;
-        preparedRotX+=sleep*(-14-preparedRotX);
         float breath=.32f*(float)Math.sin(t*2.1);
-        preparedYAnchor+=sleep*(.85f-preparedYAnchor);
-        preparedPixelOffset+=sleep*(breath-offsetPx);
         float walk=roam.walk;
         float stepSwing=(float)Math.sin(roam.stride);
         preparedRotY=preparedRotY*(1-walk)+roam.turn;
@@ -627,6 +624,48 @@ final class IslandMascot {
         play(rig,t);
         preparedPixelOffset+=playOffset;
         breathing=breath;
+        if(sleep>0) settleIntoBed(rig,sleep);
+    }
+
+    // Resolve after locomotion, look and touch. The last 8% must be fully
+    // settled on the same frame that the blanket appears, even at high FPS.
+    private static void settleIntoBed(Rig r,float weight) {
+        float blend=Math.min(1f,weight/MascotProps.COVER_THRESHOLD);
+        float stay=1-blend;
+        r.root.zRot=stay*r.root.zRot-blend*1.5707963f;
+        r.root.x=-8*blend;
+        r.root.xRot*=stay;
+        r.head.xRot*=stay;
+        r.head.yRot=stay*r.head.yRot-.04f*blend;
+        r.head.zRot=stay*r.head.zRot+.024f*blend;
+        r.body.y+=1.35f*blend;
+        r.body.xRot*=stay;
+        r.body.zRot*=stay;
+        tuckArm(r.leftArm,blend);
+        tuckArm(r.rightArm,blend);
+        straightenLeg(r.leftLeg,stay);
+        straightenLeg(r.rightLeg,stay);
+        preparedRotY*=stay;
+        preparedRotX=stay*preparedRotX+blend*SLEEP_PITCH;
+        preparedYAnchor=stay*preparedYAnchor+blend*SLEEP_ANCHOR;
+        preparedPixelOffset*=stay;
+        playOffset*=stay;
+    }
+
+    private static void tuckArm(ModelPart arm,float blend) {
+        float stay=1-blend;
+        arm.x*=1-.62f*blend;
+        arm.y+=2*blend;
+        arm.z-=3*blend;
+        arm.xRot=stay*arm.xRot-.08f*blend;
+        arm.yRot*=stay;
+        arm.zRot*=stay;
+    }
+
+    private static void straightenLeg(ModelPart leg,float stay) {
+        leg.xRot*=stay;
+        leg.yRot*=stay;
+        leg.zRot*=stay;
     }
 
     private static void play(Rig r,double t){
@@ -753,7 +792,7 @@ final class IslandMascot {
         try (var reader = Files.newBufferedReader(CONFIG_PATH)) {
             Properties props = new Properties();
             props.load(reader);
-            theme=IslandTheme.parse(props.getProperty("theme","CLASSIC"));
+            theme=IslandTheme.parse(props.getProperty("theme"));
             reminders=Boolean.parseBoolean(props.getProperty("reminders","true"));
             try {hat=Hat.valueOf(props.getProperty("hat","SANTA_HAT"));}catch(IllegalArgumentException ignored){}
             String m = props.getProperty("mode", "");

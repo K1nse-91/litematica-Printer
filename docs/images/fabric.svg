@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="208" height="22" role="img" aria-label="Fabric 26.1.2 / 26.2 / 26.3">
+  <rect width="208" height="22" rx="5" fill="#305b91"/>
+  <path d="M5 0 H54 V22 H5 Q0 22 0 17 V5 Q0 0 5 0" fill="#263445"/>
+  <g font-family="Verdana,Arial,sans-serif" font-size="12" text-anchor="middle" fill="white">
+    <text x="27.0" y="15">Fabric</text>
+    <text x="131.0" y="15">26.1.2 / 26.2 / 26.3</text>
+  </g>
+</svg>

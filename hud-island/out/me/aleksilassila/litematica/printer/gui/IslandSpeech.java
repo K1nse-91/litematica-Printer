@@ -72,16 +72,12 @@ final class IslandSpeech {
         try {
             matrix.translate(x,top+(float)(1+Math.sin(t*3))*s);
             matrix.scale(s,s);
-            boolean glass=IslandGlass.draw(graphics,0,0,w,17,7,(float)alpha,alpha);
-            if(!glass) {
-                Glass.rect(ctx,0,0,w,17,6,color(0x192C42,.89*alpha));
-                Glass.ring(ctx,0,0,w,17,6,color(0xDEF4FF,.55*alpha));
-            }
+            IslandGlass.draw(graphics,0,0,w,17,7,(float)alpha,alpha);
             int tail=Math.clamp(Math.round((cx-x)/s),6,w-6);
             for(int j=0;j<3;j++)ctx.fill(tail-3+j,17+j,tail+4-j,18+j,color(0xCEDDED,.85*alpha));
             int left=8;
             for(int i=0;i<parts.length;i++){
-                ctx.drawString(f,parts[i],left,4,color(colors[i],alpha),glass);
+                ctx.drawString(f,parts[i],left,4,color(colors[i],alpha),true);
                 left+=f.width(parts[i]);
             }
         } finally {matrix.popMatrix();}

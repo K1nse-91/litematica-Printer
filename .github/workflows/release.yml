@@ -41,7 +41,7 @@ jobs:
 
   changelog:
     # Island releases ship separately built assets and curated notes.
-    if: ${{ github.event_name != 'release' || !contains(github.ref_name, '-island.') }}
+    if: ${{ github.event_name != 'release' || (!contains(github.ref_name, '-island.') && github.ref_name != 'v1.1.0+261220') }}
     runs-on: ubuntu-latest
     continue-on-error: true
     env:

@@ -49,13 +49,12 @@ public final class IslandGlass implements GuiElementRenderState {
         return new BlitRenderState(pipe,texture,pose,x-PAD,y-PAD,x+w+PAD,y+h+PAD,-u,1+u,-v,1+v,params,null);
     }
 
-    static boolean draw(GuiGraphicsExtractor g,int x,int y,int w,int h,int radius,float alpha,double phase) {
+    static void draw(GuiGraphicsExtractor g,int x,int y,int w,int h,int radius,float alpha,double phase) {
+        if (w<=0 || h<=0) return;
         IslandTheme theme=IslandMascot.theme();
-        if (theme==IslandTheme.CLASSIC || w<=0 || h<=0) return false;
         var state=((GlassGraphicsAccessor)(Object)g).printer$glassState();
         state.addGuiElement(new IslandGlass(g,theme,x,y,w,h,radius,alpha,phase));
         requested=true;
-        return true;
     }
 
     public static boolean pending(){return requested;}

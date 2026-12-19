@@ -9,6 +9,20 @@ import net.minecraft.resources.Identifier;
 /** One independent material submitted in the player's existing PIP pass. */
 public final class MascotProps {
     public static final Identifier TEXTURE=Identifier.fromNamespaceAndPath("litematica-printer","textures/gui/mascot_props.png");
+    // The player rolls -90 degrees before the bed's own translation.
+    // Local (-drop, along) therefore places the mattress at (along, drop).
+    private static final float BED_DROP=6.3f, BED_ALONG=3.8f;
+    private static final float FOOT_Y=6f, FOOT_HALF_HEIGHT=1.5f, FOOT_HALF_DEPTH=7f;
+    private static final float QUILT_Y=-5.45f;
+
+    static final float COVER_THRESHOLD=.92f;
+
+    static float footProjection(float pitch) {
+        double radians=Math.toRadians(pitch);
+        return (float)((BED_DROP+FOOT_Y+FOOT_HALF_HEIGHT)*Math.cos(radians)
+                +FOOT_HALF_DEPTH*Math.abs(Math.sin(radians)));
+    }
+
     private static Object owner;
     private static MascotProps current;
     private final ModelPart root,head,bed,quilt;
@@ -91,13 +105,17 @@ public final class MascotProps {
         box(witch,"peak",13,-.8f,-14.5f,0,4,2.4f,4,-.25f);
         box(witch,"tip",13,-2,-16.2f,0,2,2.7f,2,-.65f);
         var cot=group(mesh.getRoot(),"bed");
-        box(cot,"frame",8,6,4,0,42,2,16,0);
-        box(cot,"sheet",9,6,2,0,40,2,15,0);
-        box(cot,"pillow",0,-4,0,0,11,3,13,0);
-        for(int i:new int[]{-1,1})box(cot,"foot"+i,8,6+i*18,6,0,3,3,14,0);
-        var blanket=box(cot,"quilt",10,12,-3,0,23,10,15,0);
-        box(blanket,"edge",0,-10,0,0,2,10.3f,15.3f,0);
-        box(blanket,"star",4,-4,0,-7.6f,3,3,.5f,.78f);
+        // Dimensions along the bed are measured from the neck. Leave the
+        // projecting hat brim beyond the short pillow, clear of the sheet.
+        float center=6.5f-BED_ALONG;
+        box(cot,"frame",8,center,4,0,42,2,16,0);
+        box(cot,"sheet",9,center,2,0,40,2,15,0);
+        box(cot,"pillow",0,-4-BED_ALONG,0,0,7.1f,3,13,0);
+        for(int i:new int[]{-1,1})box(cot,"foot"+i,8,center+i*18,FOOT_Y,0,
+                3,2*FOOT_HALF_HEIGHT,2*FOOT_HALF_DEPTH,0);
+        var blanket=box(cot,"quilt",10,13.05f-BED_ALONG,QUILT_Y,0,24.3f,13.7f,16.4f,0);
+        box(blanket,"edge",0,-11.1f,0,0,2.2f,14,16.7f,0);
+        box(blanket,"star",4,-4,0,-8.3f,3,3,.5f,.78f);
         var umbrella=group(mesh.getRoot(),"umbrella");
         box(umbrella,"shaft",9,0,-12,0,.65f,28,.65f,0);
         box(umbrella,"hook",4,-.8f,2,0,2.1f,.8f,1,0);
@@ -130,12 +148,12 @@ public final class MascotProps {
         for(var option:IslandMascot.Hat.values())if(option!=IslandMascot.Hat.NONE)
             a.head.getChild(option.name()).visible=option==hat;
         a.head.getChild("HALO").y=breath;
-        a.bed.visible=sleeping>.92f;
+        a.bed.visible=sleeping>COVER_THRESHOLD;
         // Separate bed transform cancels the sleeping player's roll.
         a.bed.zRot=-body.zRot;
-        a.bed.x=-4.6f+breath;
-        a.bed.y=1;
-        a.quilt.y=-3+breath;
+        a.bed.x=-BED_DROP;
+        a.bed.y=BED_ALONG;
+        a.quilt.y=QUILT_Y+breath*.5f;
     }
 
     static void equip(ModelPart left,boolean rain,float breath){

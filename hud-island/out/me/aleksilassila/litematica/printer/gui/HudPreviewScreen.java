@@ -41,7 +41,9 @@ public final class HudPreviewScreen extends GuiBase {
       int y = Math.max(0, height - SAFE - h);
       if (!island && bounds.x() < x+w && bounds.x()+bounds.width() > x
             && bounds.y() < y+h+4 && bounds.y()+bounds.height() > y-4 && bounds.y() >= h+10) y=6;
-      if (!island || !IslandGlass.draw(ctx.getGuiGraphics(),x,y,w,h,12,1,1)) {
+      if (island) {
+         IslandGlass.draw(ctx.getGuiGraphics(),x,y,w,h,12,1,1);
+      } else {
          Glass.rect(ctx,x,y+2,w,h,10,0x44050B14);
          Glass.rect(ctx,x,y,w,h,10,0xE5101A29);
          Glass.ring(ctx,x,y,w,h,10,0x668EDBFF);

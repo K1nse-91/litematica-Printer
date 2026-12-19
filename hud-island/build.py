@@ -1,16 +1,20 @@
 from pathlib import Path
 import os,subprocess,zipfile,json,io
 os.environ['JAVA_TOOL_OPTIONS']=''
+VERSION='1.1.0+261220'
+VERSIONS=('26.1.2','26.2','26.3')
+BUILD=Path('build-'+VERSION)
+ARTIFACT=f'litematica-printer-26.1-26.3-ZzYoK-{VERSION}.jar'
 root=Path('D:/devtools/gradle-home/caches')
 mods=root/'modules-2/files-2.1'
 profileJar=Path('D:/Axolotl/Roaming/red.ghs.axolotl/profiles/26.3-Fabric 0.20.1/mods/litematica-printer-26.1-26.3-ZzYoK-Island-v6.jar')
 orig=Path('v8-source/litematica-printer-26.1-26.3-ZzYoK-Island-v8.jar')
 sub='me/aleksilassila/litematica/printer'
 src=Path('out')/sub
-tools=Path('build-v15')/'tools'
+tools=BUILD/'tools'
 tools.mkdir(exist_ok=True,parents=True)
-for v in ['26.1.2','26.2','26.3']:
- dest=Path('build-v15')/v
+for v in VERSIONS:
+ dest=BUILD/v
  dest.mkdir(parents=True,exist_ok=True)
  mali=next((profileJar.parent if v=='26.3' else mods/'fi.dy.masa.malilib').rglob('malilib-fabric-'+v+'-*.jar'))
  overlay=Path('IslandOverlay.java').read_text(encoding='utf-8').replace('HUD_CLASS','Gui' if v=='26.1.2' else 'Hud')
@@ -91,15 +95,11 @@ for v in ['26.1.2','26.2','26.3']:
 
 import re
 def island_skin():
- # A 4x antialiased, nine-slice rounded rectangle with a soft lower edge.
- # The extra 32px on the right hold the white (tintable) status dot.
- import math,struct,zlib
+ # Preserve the 176x144 UV layout for the HUD glyphs and progress strips.
+ import struct,zlib
  def chunk(key,payload):
   return struct.pack('>I',len(payload))+key+payload+struct.pack('>I',zlib.crc32(key+payload))
  raw=bytearray()
- def smooth(d):
-  t=min(1,max(0,0.5-d/4))
-  return t*t*(3-2*t)
  # Three hand-drawn pixel glyphs: speed, elapsed time, ETA.
  icons=[
   [".......##...","......##....",".....###....","....###.....","...###......","..########..",".....####...",".....###....","....###.....","....##......","...##.......","...#........"],
@@ -107,30 +107,20 @@ def island_skin():
   [".##########.","..#......#..","..#......#..","..########..","...######...","....####....",".....##.....","....####....","...##..##...","..#..##..#..","..########..",".##########."]]
  for y in range(144):
   raw.append(0)
-  for x in range(176):
-   if x>=144:
-    i=(y-4)//32
-    u=x-148
-    v=(y-4)%32
-    rgba=(0,0,0,0)
-    if 0<=i<3 and 0<=u<24 and v<24:
-     color=[(255,199,94),(125,215,255),(196,165,255)][i]
-     rgba=(*color,255 if icons[i][v//2][u//2]=='#' else 0)
-    if 147<=x<=172 and 107<=y<=114:
-     f=max(0,min(1,u/23))
-     rgba=(round(58+42*f),round(195+46*f),round(255-60*f),255)
-    if 147<=x<=172 and 123<=y<=130:rgba=(94,123,151,98)
-    raw.extend(rgba)
-    continue
-   # Dark blue graphite, a soft teal highlight and an inset light rim.
-   d=math.hypot(max(0,abs(x+0.5-72)-18),max(0,abs(y+0.5-71)-17))-50
-   a=smooth(d)
-   inner=smooth(d+1.8)
-   glow=max(0,(64-y)/64)**2
-   shade=max(0,(y-80)/64)
-   rim=(a-inner)*(0.5+glow)
-   raw.extend((round(11+4*glow+54*rim),round(19+16*glow+97*rim-3*shade),
-               round(33+14*glow+114*rim-3*shade),round(239*a+65*(1-a)*smooth(d-4))))
+  raw.extend(bytes(144*4))
+  for x in range(144,176):
+   i=(y-4)//32
+   u=x-148
+   v=(y-4)%32
+   rgba=(0,0,0,0)
+   if 0<=i<3 and 0<=u<24 and v<24:
+    color=[(255,199,94),(125,215,255),(196,165,255)][i]
+    rgba=(*color,255 if icons[i][v//2][u//2]=='#' else 0)
+   if 147<=x<=172 and 107<=y<=114:
+    f=max(0,min(1,u/23))
+    rgba=(round(58+42*f),round(195+46*f),round(255-60*f),255)
+   if 147<=x<=172 and 123<=y<=130:rgba=(94,123,151,98)
+   raw.extend(rgba)
  return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',176,144,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw,9))+chunk(b'IEND',b'')
 skin=island_skin()
 mascot_skin=Path('K1nse_-skin-preview.png').read_bytes()
@@ -139,14 +129,15 @@ labels={
  'zh_tw':('工作動態島','頂端常駐顯示工作進度、速度、耗時、預計剩餘時間與背包統計。附近缺料依圖示、名稱與數量直排顯示。','進度、速度、耗時與背包統計常駐顯示'),
  'lzh':('工事靈動島','居頂常示工進、速、已用之時、所餘之時及囊中物數。近處所缺，縱列其圖、名、數。','常示工進、速、時與囊中物數'),
  'en_us':('Work Island','Always shows progress, speed, elapsed time, ETA and inventory at the top. Nearby shortages appear in a vertical list with icons, names and quantities.','Progress, speed, time and inventory stay visible')}
-def rewrite(data,patch):
+def rewrite(data,patch,*,exclude=()):
  buf=io.BytesIO()
  with zipfile.ZipFile(io.BytesIO(data)) as z,zipfile.ZipFile(buf,'w',zipfile.ZIP_DEFLATED) as w:
 
   for n in z.namelist():
+   if n in exclude:continue
    if n in (sub+'/gui/PlacementProgress$Pass.class',sub+'/gui/PlacementProgress$Region.class'):continue
    w.writestr(n,patch.get(n,z.read(n)))
-  for n in patch.keys()-set(z.namelist()):w.writestr(n,patch[n])
+  for n in sorted(patch.keys()-set(z.namelist())):w.writestr(n,patch[n])
  return buf.getvalue()
 def accessories():
  import struct,zlib
@@ -171,10 +162,17 @@ glass_skins={'obsidian':atlas(False),'crystal':atlas(True)}
 translations=json.loads(Path('mascot-lang.json').read_text(encoding='utf-8'))
 nested={}
 with zipfile.ZipFile(orig) as outer:
- for name in outer.namelist():
-  if not name.endswith('.jar'):continue
+ wrapper=json.loads(outer.read('fabric.mod.json'))
+ wrapper['version']=VERSION
+ wrapper['depends']['litematica-printer']='>='+VERSION
+ old_jars={entry['file'] for entry in wrapper['jars']}
+ assert len(old_jars)==len(VERSIONS)
+ for entry in wrapper['jars']:
+  name=entry['file']
   v=Path(name).name.split('-')[0]
-  dest=Path('build-v15')/v
+  assert v in VERSIONS
+  entry['file']=f'META-INF/jars/{v}-{VERSION}.jar'
+  dest=BUILD/v
   data=outer.read(name)
 
   patch={f.relative_to(dest).as_posix():f.read_bytes() for f in (dest/sub).rglob('*.class')}
@@ -193,6 +191,7 @@ with zipfile.ZipFile(orig) as outer:
    cfg['client'].extend(['printer.mc.IslandPropsLayer','printer.mc.SessionClockMixin','printer.mc.GlassRendererMixin','printer.mc.GlassGraphicsAccessor','printer.mc.IslandMouseMixin','printer.mc.IslandInventoryMixin'])
    assert cfg['client'].count('printer.mc.IslandPropsLayer')==1
    meta=json.loads(z.read('fabric.mod.json'))
+   meta['version']=VERSION
    plugin=sub.replace('/','.')+'.gui.IslandJadePlugin'
    meta['entrypoints']['jade']=[plugin]
    patch['fabric.mod.json']=json.dumps(meta,ensure_ascii=False,indent=2).encode()
@@ -255,9 +254,11 @@ with zipfile.ZipFile(orig) as outer:
      d['litematica_printer.gui.hud.mascot.'+mkey]=mval
     for key,val in translations[locale].items():d['litematica_printer.gui.hud.mascot.'+key]=val
     keys={key:sorted(re.findall(r'%(?:\d+\$)?[.0-9]*[dfs]',val)) for key,val in d.items()}
+    assert {k.rsplit('.',1)[-1] for k in d if k.startswith('litematica_printer.gui.hud.mascot.theme.')}=={'DARK_GLASS','CLEAR_GLASS'}
     if base is None:base=keys
     assert keys==base
     patch[n]=json.dumps(d,ensure_ascii=False,indent=2).encode()
+  name=entry['file']
   nested[name]=rewrite(data,patch)
   with zipfile.ZipFile(io.BytesIO(nested[name])) as check:
    assert not check.testzip()
@@ -269,9 +270,19 @@ with zipfile.ZipFile(orig) as outer:
    assert check.getinfo(sub+'/gui/IslandMascot.class').file_size > 0
    assert check.getinfo('assets/litematica-printer/textures/gui/k1nse_mascot.png').file_size > 0
    print(v,len(keys),'keys verified')
-assert len(nested)==3
-out=rewrite(orig.read_bytes(),nested)
-with zipfile.ZipFile(io.BytesIO(out)) as check:assert not check.testzip()
-target=Path('build-v15')/'litematica-printer-26.1-26.3-ZzYoK-Island-v15.jar'
+assert len(nested)==len(VERSIONS)
+nested['fabric.mod.json']=json.dumps(wrapper,ensure_ascii=False,indent=2).encode()
+out=rewrite(orig.read_bytes(),nested,exclude=old_jars)
+with zipfile.ZipFile(io.BytesIO(out)) as check:
+ assert check.testzip() is None
+ meta=json.loads(check.read('fabric.mod.json'))
+ assert meta['id']=='litematica-printer-wrapper' and meta['version']==VERSION
+ assert {x for x in check.namelist() if x.endswith('.jar')}=={x['file'] for x in meta['jars']}
+ for entry in meta['jars']:
+  with zipfile.ZipFile(io.BytesIO(check.read(entry['file']))) as child:
+   info=json.loads(child.read('fabric.mod.json'))
+   assert info['id']=='litematica-printer' and info['version']==VERSION
+   assert child.testzip() is None
+target=BUILD/ARTIFACT
 target.write_bytes(out)
 print(target,len(out))
